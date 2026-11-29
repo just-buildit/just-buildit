@@ -245,6 +245,7 @@ endif
 # ── Universal targets ────────────────────────────────────────────────────────
 
 STD_TARGETS += all help setup clean test test-fast lint format install-deps
+STD_TARGETS += pre-commit-hook-impl
 
 .DEFAULT_GOAL := all
 
@@ -355,9 +356,165 @@ install-deps: ## Install system build dependencies (bootstrap.toml)
 
 # Project dependencies plus the git hook. There is deliberately no second
 # deps-ish target: `install` was a strict subset of this and has been folded in.
+#
+# The hooks are written here, not by `pre-commit install`. Git worktrees
+# share one hooks directory, and `pre-commit install` bakes an absolute
+# interpreter path (INSTALL_PYTHON) into each hook: `make setup` in any
+# worktree repointed every checkout's commits at that worktree's venv, and
+# removing the worktree left them pointing at nothing (doppler-dsp/doppler
+# #3360). These hooks name no interpreter. Each runs from the checkout the
+# commit (or push) is made in and asks that checkout's own Makefile how
+# pre-commit runs (pre-commit-hook-impl, below), so its bytes are the same
+# from every worktree and installing it again changes nothing for anyone else.
+#
+# One text serves every hook type: it reads its type from its own file name.
+# The types are the config's own `default_install_hook_types`, read through
+# pre-commit's loader in the interpreter it runs in (PRE_COMMIT_PYTHON, or
+# the PATH tool's own, below), so a repo whose pre-push is its gate keeps
+# it, and the list exists once.
+#
+# A checkout on a branch whose standard.mk predates pre-commit-hook-impl has
+# no such target (`make -q` exits 2): the hook runs that checkout's own
+# .venv/bin/pre-commit instead, and with neither it fails, naming the cause
+# and the fix. It never lets a commit through unchecked. `make -q` also
+# exits 2 for any other make error (a Makefile that does not parse), and
+# then the venv fallback runs too: still checked, by the same pre-commit.
+#
+# Git's hook arguments (pre-push's remote name and URL, which may hold a
+# space or a `$`) reach hook-impl exactly. The hook passes them, its
+# directory and its type through the ENVIRONMENT, each argument
+# single-quoted (a `'` as '\'') so the recipe's /bin/sh can `eval` them
+# back into "$$@" -- bash's printf %q may write $'...', which dash cannot
+# read -- and make never expands or splits the values. stdin (pre-push's
+# ref lines) is inherited through the exec.
+define _STD_GIT_HOOK_TEXT
+#!/usr/bin/env bash
+# Installed by `make setup` (standard.mk) for every hook type the config
+# declares. Every worktree shares this file, so it names no interpreter:
+# it runs the pre-commit of the checkout the commit is made in.
+here="$$(cd "$$(dirname "$$0")" && pwd)"
+type="$$(basename "$$0")"
+top="$$(git rev-parse --show-toplevel)" || exit 1
+cd "$$top" || exit 1
+make -s --no-print-directory -q pre-commit-hook-impl >/dev/null 2>&1
+if [ $$? -ne 2 ]; then
+    args=
+    for a in "$$@"; do
+        args="$$args '$$(printf '%s' "$$a" | sed "s/'/'\\\\''/g")'"
+    done
+    STD_HOOK_DIR="$$here" STD_HOOK_TYPE="$$type" STD_HOOK_ARGS="$$args" \
+        exec make -s --no-print-directory pre-commit-hook-impl
+fi
+if [ -x "$$top/.venv/bin/pre-commit" ]; then
+    exec "$$top/.venv/bin/pre-commit" hook-impl \
+        --config=.pre-commit-config.yaml --hook-type="$$type" \
+        --hook-dir "$$here" -- "$$@"
+fi
+echo "$$type: no pre-commit-hook-impl target and no .venv/bin/pre-commit in $$top; run \`make setup\` there" >&2
+exit 1
+endef
+
+# The interpreter PRE_COMMIT runs in, for reading the config through
+# pre-commit's own loader. A repo whose PRE_COMMIT is not DEV_RUN-based sets
+# both.
+#
+# When it cannot import pre_commit, the interpreter is the one the
+# pre-commit on PATH runs in (#262). A repo with no Python project is the
+# plain case: DEV_RUN's `python` is a bare interpreter, while its
+# `pre-commit` resolves off PATH to a uv or pipx tool, which is a venv. That
+# fallback is taken only when PRE_COMMIT is that PATH tool (`pre-commit`, or
+# `$(DEV_RUN) pre-commit` as the default spells it): any other PRE_COMMIT
+# (`uvx pre-commit`, a pinned path) is a different pre-commit from the one
+# on PATH, and reading the config through the wrong one can fail its
+# `minimum_pre_commit_version`, so setup fails, naming PRE_COMMIT_PYTHON.
+#
+# The interpreter is read off the entry script the installer wrote: a
+# shebang (`#!/abs/python`, `#!/usr/bin/env python3`), split into words as
+# the kernel and env split it. When the path is too long for a shebang or
+# holds a space, the script starts `#!/bin/sh` and its second line is
+# `'''exec' <python> "$0" "$@"`, with <python> single-quoted (uv),
+# double-quoted (pip) or bare (pip at a long path; distlib's ScriptMaker
+# given a raw path, even one with a space). <python> is what is left once
+# the fixed ` "$0" "$@"` and any one pair of quotes are taken off, so it is
+# one word, never split, and a space in it never cuts it. The
+# interpreter must import pre_commit before it is handed the loader, so a
+# shim (`#!/usr/bin/env bash`) or another Python fails, naming the fix,
+# rather than running Python as shell. The fallback says it was taken, and
+# why, on one line. The loader that reads the config is pre-commit's own;
+# nothing here parses YAML.
+PRE_COMMIT_PYTHON ?= $(DEV_RUN) python
+_STD_HOOK_LOADER = from pre_commit.clientlib import load_config; \
+    print(" ".join(load_config(".pre-commit-config.yaml").get( \
+    "default_install_hook_types") or ["pre-commit"]))
+_std_same = $(and $(findstring $(strip $1),$(strip $2)),$(findstring \
+    $(strip $2),$(strip $1)))
+_STD_PC_ON_PATH = $(or $(call _std_same,$(PRE_COMMIT),pre-commit),$(call \
+    _std_same,$(PRE_COMMIT),$(DEV_RUN) pre-commit))
+define _STD_HOOK_TYPES_SH_TEXT
+if err=$$($(PRE_COMMIT_PYTHON) -c 'import pre_commit' 2>&1); then
+    $(PRE_COMMIT_PYTHON) -c '$(_STD_HOOK_LOADER)'
+    exit
+fi
+why=$$(printf '%s\n' "$$err" | tail -n 1)
+fail() {
+    echo "setup: $(PRE_COMMIT_PYTHON) cannot import pre_commit ($$why), $$*; set PRE_COMMIT_PYTHON to a Python that does" >&2
+    exit 1
+}
+[ -n "$(_STD_PC_ON_PATH)" ] || fail "and PRE_COMMIT ($(PRE_COMMIT)) is not the pre-commit on PATH, the one whose interpreter setup can read"
+pc=$$(command -v pre-commit) || fail "and no pre-commit is on PATH"
+{ IFS= read -r l1; IFS= read -r l2; } < "$$pc" || :
+case "$$l2" in
+"'''exec' "*)
+    py=$${l2#"'''exec' "}
+    py=$${py%' "$$0" "$$@"'}
+    case "$$py" in
+    "'"*"'") py=$${py#"'"}; py=$${py%"'"} ;;
+    '"'*'"') py=$${py#'"'}; py=$${py%'"'} ;;
+    esac
+    set -- "$$py" ;;
+*)
+    case "$$l1" in
+    "#!"*) set -- $${l1#"#!"} ;;
+    *) fail "and $$pc names no interpreter" ;;
+    esac ;;
+esac
+"$$@" -c 'import pre_commit' >/dev/null 2>&1 || fail "and neither can $$* (the interpreter of $$pc)"
+echo "setup: $(PRE_COMMIT_PYTHON) cannot import pre_commit ($$why); reading the hook types with $$* (the interpreter of $$pc)" >&2
+exec "$$@" -c '$(_STD_HOOK_LOADER)'
+endef
+_STD_HOOK_TYPES = sh -c "$$_STD_HOOK_TYPES_SH"
+
+# Both scripts reach `setup`'s recipe ONLY: a target-specific export. A
+# global `export` put the whole hook text (about 1.3 KB) and the types
+# script into every recipe's environment, and an adopter's environment
+# budget is real -- msys xargs refuses to start when the environment eats
+# its argument space (doppler's test_make_env_budget went red at 3815 of
+# 3500 bytes on the re-vendor). `=`, not `:=`: each expands when setup
+# runs, as the global export of a recursive define did, so a PRE_COMMIT,
+# PRE_COMMIT_PYTHON, DEV_RUN or UV the adopter sets AFTER the include is
+# the one the scripts read. The texts live under *_TEXT names so the
+# exported value is no self-reference.
+setup: export _STD_GIT_HOOK = $(_STD_GIT_HOOK_TEXT)
+setup: export _STD_HOOK_TYPES_SH = $(_STD_HOOK_TYPES_SH_TEXT)
+
 setup: ## One-time per clone: sync dependencies + install the git hook
 	$(SYNC_CMD)
-	$(PRE_COMMIT) install
+	@types=$$($(_STD_HOOK_TYPES)) || exit 1; \
+	 [ -n "$$types" ] || { echo "setup: no hook types read"; exit 1; }; \
+	 for t in $$types; do \
+	   h=$$(git rev-parse --git-path "hooks/$$t") || exit 1; \
+	   mkdir -p "$$(dirname "$$h")" || exit 1; \
+	   printf '%s\n' "$$_STD_GIT_HOOK" > "$$h" && chmod +x "$$h" || exit 1; \
+	   echo "setup: $$t hook at $$h (runs each checkout's own)"; \
+	 done
+
+# What the hooks run, in the checkout they run in: that checkout's
+# PRE_COMMIT, the one place a repo says how pre-commit runs.
+pre-commit-hook-impl: ## (run by the git hooks) this checkout's pre-commit
+	@eval "set -- $$STD_HOOK_ARGS"; \
+	 $(PRE_COMMIT) hook-impl --config=.pre-commit-config.yaml \
+	    --hook-type="$${STD_HOOK_TYPE:-pre-commit}" \
+	    --hook-dir "$$STD_HOOK_DIR" -- "$$@"
 
 clean: ## Remove build artifacts
 	$(if $(CLEAN_PATHS),rm -rf $(CLEAN_PATHS))
@@ -2159,7 +2316,8 @@ _STD_DESC = d=$$($(_STD_RULE_LINES) $(MAKEFILE_LIST) \
 # the file knows the menu. Anything unmatched (i.e. LOCAL_TARGETS) falls
 # into "Local", the correct home for repo-specific targets.
 _STD_SECTION = case "$$t" in \
-    all|help|setup|clean|test|test-fast|lint|format|install-deps) \
+    all|help|setup|pre-commit-hook-impl|clean|test|test-fast|lint|format|\
+    install-deps) \
         tsec="Core";; \
     lint-*) tsec="Lint";; \
     test-all|gates|gates-check|gates-home-check) tsec="Aggregates";; \
