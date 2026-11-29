@@ -245,6 +245,7 @@ endif
 # ── Universal targets ────────────────────────────────────────────────────────
 
 STD_TARGETS += all help setup clean test test-fast lint format install-deps
+STD_TARGETS += pre-commit-hook-impl
 
 .DEFAULT_GOAL := all
 
@@ -355,9 +356,90 @@ install-deps: ## Install system build dependencies (bootstrap.toml)
 
 # Project dependencies plus the git hook. There is deliberately no second
 # deps-ish target: `install` was a strict subset of this and has been folded in.
+#
+# The hooks are written here, not by `pre-commit install`. Git worktrees
+# share one hooks directory, and `pre-commit install` bakes an absolute
+# interpreter path (INSTALL_PYTHON) into each hook: `make setup` in any
+# worktree repointed every checkout's commits at that worktree's venv, and
+# removing the worktree left them pointing at nothing (doppler-dsp/doppler
+# #3360). These hooks name no interpreter. Each runs from the checkout the
+# commit (or push) is made in and asks that checkout's own Makefile how
+# pre-commit runs (pre-commit-hook-impl, below), so its bytes are the same
+# from every worktree and installing it again changes nothing for anyone else.
+#
+# One text serves every hook type: it reads its type from its own file name.
+# The types are the config's own `default_install_hook_types`, read through
+# pre-commit's loader in the interpreter it runs in (PRE_COMMIT_PYTHON), so
+# a repo whose pre-push is its gate keeps it, and the list exists once.
+#
+# A checkout on a branch whose standard.mk predates pre-commit-hook-impl has
+# no such target (`make -q` exits 2): the hook runs that checkout's own
+# .venv/bin/pre-commit instead, and with neither it fails, naming the cause
+# and the fix. It never lets a commit through unchecked. `make -q` also
+# exits 2 for any other make error (a Makefile that does not parse), and
+# then the venv fallback runs too: still checked, by the same pre-commit.
+#
+# Git's hook arguments (pre-push's remote name and URL, which may hold a
+# space or a `$`) reach hook-impl exactly. The hook passes them, its
+# directory and its type through the ENVIRONMENT, each argument
+# single-quoted (a `'` as '\'') so the recipe's /bin/sh can `eval` them
+# back into "$$@" -- bash's printf %q may write $'...', which dash cannot
+# read -- and make never expands or splits the values. stdin (pre-push's
+# ref lines) is inherited through the exec.
+define _STD_GIT_HOOK
+#!/usr/bin/env bash
+# Installed by `make setup` (standard.mk) for every hook type the config
+# declares. Every worktree shares this file, so it names no interpreter:
+# it runs the pre-commit of the checkout the commit is made in.
+here="$$(cd "$$(dirname "$$0")" && pwd)"
+type="$$(basename "$$0")"
+top="$$(git rev-parse --show-toplevel)" || exit 1
+cd "$$top" || exit 1
+make -s --no-print-directory -q pre-commit-hook-impl >/dev/null 2>&1
+if [ $$? -ne 2 ]; then
+    args=
+    for a in "$$@"; do
+        args="$$args '$$(printf '%s' "$$a" | sed "s/'/'\\\\''/g")'"
+    done
+    STD_HOOK_DIR="$$here" STD_HOOK_TYPE="$$type" STD_HOOK_ARGS="$$args" \
+        exec make -s --no-print-directory pre-commit-hook-impl
+fi
+if [ -x "$$top/.venv/bin/pre-commit" ]; then
+    exec "$$top/.venv/bin/pre-commit" hook-impl \
+        --config=.pre-commit-config.yaml --hook-type="$$type" \
+        --hook-dir "$$here" -- "$$@"
+fi
+echo "$$type: no pre-commit-hook-impl target and no .venv/bin/pre-commit in $$top; run \`make setup\` there" >&2
+exit 1
+endef
+export _STD_GIT_HOOK
+
+# The interpreter PRE_COMMIT runs in, for reading the config through
+# pre-commit's own loader. A repo whose PRE_COMMIT is not DEV_RUN-based sets
+# both.
+PRE_COMMIT_PYTHON ?= $(DEV_RUN) python
+_STD_HOOK_TYPES = $(PRE_COMMIT_PYTHON) -c 'from pre_commit.clientlib import \
+    load_config; print(" ".join(load_config(".pre-commit-config.yaml").get( \
+    "default_install_hook_types") or ["pre-commit"]))'
+
 setup: ## One-time per clone: sync dependencies + install the git hook
 	$(SYNC_CMD)
-	$(PRE_COMMIT) install
+	@types=$$($(_STD_HOOK_TYPES)) || exit 1; \
+	 [ -n "$$types" ] || { echo "setup: no hook types read"; exit 1; }; \
+	 for t in $$types; do \
+	   h=$$(git rev-parse --git-path "hooks/$$t") || exit 1; \
+	   mkdir -p "$$(dirname "$$h")" || exit 1; \
+	   printf '%s\n' "$$_STD_GIT_HOOK" > "$$h" && chmod +x "$$h" || exit 1; \
+	   echo "setup: $$t hook at $$h (runs each checkout's own)"; \
+	 done
+
+# What the hooks run, in the checkout they run in: that checkout's
+# PRE_COMMIT, the one place a repo says how pre-commit runs.
+pre-commit-hook-impl: ## (run by the git hooks) this checkout's pre-commit
+	@eval "set -- $$STD_HOOK_ARGS"; \
+	 $(PRE_COMMIT) hook-impl --config=.pre-commit-config.yaml \
+	    --hook-type="$${STD_HOOK_TYPE:-pre-commit}" \
+	    --hook-dir "$$STD_HOOK_DIR" -- "$$@"
 
 clean: ## Remove build artifacts
 	$(if $(CLEAN_PATHS),rm -rf $(CLEAN_PATHS))
@@ -2159,7 +2241,8 @@ _STD_DESC = d=$$($(_STD_RULE_LINES) $(MAKEFILE_LIST) \
 # the file knows the menu. Anything unmatched (i.e. LOCAL_TARGETS) falls
 # into "Local", the correct home for repo-specific targets.
 _STD_SECTION = case "$$t" in \
-    all|help|setup|clean|test|test-fast|lint|format|install-deps) \
+    all|help|setup|pre-commit-hook-impl|clean|test|test-fast|lint|format|\
+    install-deps) \
         tsec="Core";; \
     lint-*) tsec="Lint";; \
     test-all|gates|gates-check|gates-home-check) tsec="Aggregates";; \
