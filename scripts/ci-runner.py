@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Route a CI leg to a free self-hosted runner, and keep fork PRs off one.
+"""Route a CI leg to a self-hosted runner when it would finish sooner there,
+and keep fork PRs off one.
 
 VENDORED VERBATIM from https://just-buildit.github.io/scripts/ci-runner.py
 and checked by ``standard-check`` like ``standard.mk`` itself. Never edit it
@@ -13,7 +14,7 @@ On the free plan, GitHub-hosted capacity turns CI red with no failing test:
 a macOS leg cancelled at its time limit, or never assigned at all. An org
 runner on a machine of our own takes that load, but GitHub fixes a job's
 labels when it is queued and never reroutes it, so the choice of runner has
-to be made BEFORE the job is queued, by a planner job, from what is free at
+to be made BEFORE the job is queued, by a planner job, from the queues at
 that moment. And the repositories are public: a fork's pull request that
 reaches a self-hosted runner runs a stranger's code on a home machine.
 
@@ -22,13 +23,12 @@ reaches a self-hosted runner runs a stranger's code on a home machine.
 A filter over a planner's ``$GITHUB_OUTPUT`` lines. Every ``name=value``
 line whose value is a JSON object must be a matrix in ``include`` form, and
 each of its legs gains a ``runs_on``: the leg's hosted label (the first of
-``--key``'s keys the leg has, ``runs_on`` then ``os`` by default) or, for
-as many legs as there are idle matching runners, that pool's self-hosted
-labels. Every other ``name=value`` line passes through unchanged; any
-other line (a ``name<<DELIM`` block) is refused, and so is a leg whose
-label is not a GitHub-hosted image (:data:`HOSTED`). A job then reads
-``runs-on: ${{ matrix.runs_on }}``. A leg goes to a pool only when ALL of
-these hold:
+``--key``'s keys the leg has, ``runs_on`` then ``os`` by default) or that
+pool's self-hosted labels. Every other ``name=value`` line passes through
+unchanged; any other line (a ``name<<DELIM`` block) is refused, and so is a
+leg whose label is not a GitHub-hosted image (:data:`HOSTED`). A job then
+reads ``runs-on: ${{ matrix.runs_on }}``. A pool may take legs only when
+ALL of these hold:
 
 1. the run is not fork-driven: not a fork's pull request (every event whose
    payload is a pull request; a head repository that is gone counts as a
@@ -37,17 +37,53 @@ these hold:
 2. the repository opted in: the pool's variable (``JB_SELF_HOSTED_MACOS``)
    is ``true``. The workflow passes it in from ``vars.``, so it is a
    repository or organization VARIABLE, not a secret;
-3. a runner of the pool is online, idle, and in a runner group this
-   repository may use (public repositories need "Allow public
-   repositories"; a group restricted to selected workflows must list this
-   one, ``GITHUB_WORKFLOW_REF``). That is read from the org's runner API
-   with ``JB_RUNNER_READ_TOKEN``, a fine-grained token with the org
-   permission "Self-hosted runners: read". ``GITHUB_TOKEN`` cannot read it:
-   its permissions are repository-scoped, and the endpoint is
+3. a runner of the pool is online and in a runner group this repository
+   may use (public repositories need "Allow public repositories"; a group
+   restricted to selected workflows must list this one,
+   ``GITHUB_WORKFLOW_REF``). That is read from the org's runner API with
+   ``JB_RUNNER_READ_TOKEN``, a fine-grained token with the org permission
+   "Self-hosted runners: read". ``GITHUB_TOKEN`` cannot read it: its
+   permissions are repository-scoped, and the endpoint is
    organization-only;
-4. this repository's jobs already queued for the pool (read with
-   ``GITHUB_TOKEN``, ``actions: read``) leave an idle runner over: each
-   will take the next one, so they are counted against the idle ones.
+4. this repository's jobs, read with ``GITHUB_TOKEN`` (``actions: read``),
+   say where the queues stand.
+
+Then each leg, in the order the lines and legs arrive, goes where it would
+FINISH first (just-buildit.github.io#265). It goes to the pool when its
+runners would finish it sooner than the hosted queue would, counting
+:class:`Backlog`:
+
+* ahead of it on the pool, the runners' busy jobs (each counted as a whole
+  leg) and this repository's jobs already queued for the pool, shared out
+  over the pool's online runners, each leg costing :attr:`Pool.leg_time`
+  of a hosted one;
+* ahead of it on the hosted label, this repository's jobs running or
+  queued on it, shared out over :attr:`Pool.hosted_slots`.
+
+Every leg it places joins the queue it went to. So an idle runner takes a
+leg, a busy one takes legs while the hosted queue is deeper than its own,
+and one with a long backlog takes none. Idle-only, as this was before
+#265, left a Mac idle for hours beside 30 queued hosted legs: one leg per
+run, and none while it was busy at plan time.
+
+And never past :attr:`Pool.max_backlog`: a leg the pool would finish
+later than that stays hosted however deep the hosted queue. A leg queued
+for a runner that goes offline waits for it until GitHub drops the job,
+24 h later (the watchdog is just-buildit.github.io#267), so the cap is
+what bounds that loss, and the races below, per plan.
+
+What it cannot see cuts both ways. Toward hosted: another repository's
+jobs on the hosted labels share the slots but are not counted, and a busy
+runner counts as a whole leg however near done. Toward the POOL: its busy
+runners are read org-wide, but only this repository's jobs queued for
+them are, so another repository's queued legs are invisible. That is
+latent while one repository opts in, and the cap bounds it.
+
+:data:`HOSTED` trusts runner LABELS: a self-hosted runner registered with
+a hosted-looking label (``macos-latest``) would satisfy a "hosted" leg.
+Only org admins register runners, and the org's Mac host registers only
+``self-hosted, macOS, ARM64``; that registration is the control, not this
+script.
 
 A runner group restricted to selected workflows counts only for the
 workflow named by ``--workflow`` (``CI_RUNNER_WORKFLOW``), and only when
@@ -57,20 +93,15 @@ directly in a listed workflow, and in a reusable workflow
 Entries are matched exactly, in full (``@refs/heads/main``) or ``@main``
 form; GitHub documents no wildcards there.
 
-:data:`HOSTED` trusts runner LABELS: a self-hosted runner registered with
-a hosted-looking label (``macos-latest``) would satisfy a "hosted" leg.
-Only org admins register runners, and the org's Mac host registers only
-``self-hosted, macOS, ARM64``; that registration is the control, not this
-script.
-
-Anything else -- no token, an API error, a busy or offline runner, a group
-this repository cannot use -- keeps the hosted label. It fails toward a
-hosted leg, never toward one queued for a runner that will not take it. One
-self-hosted runner serves one job, so a pool gets at most as many legs as
-it has idle runners, in the order the lines and legs arrive: list the leg
-that most needs it first. It decides at plan time: another repository's
-jobs, or a run planned in the same moment, can still take the runner
-first, and then the leg waits for it.
+Anything else -- no token, an API error, an offline runner, a group this
+repository cannot use -- keeps the hosted label. It fails toward a hosted
+leg, never toward one queued for a runner that will not take it. List the
+leg that most needs the pool first. It decides at plan time: another
+repository's jobs, or a run planned in the same moment, can still take the
+runner first, and then the leg waits for it. Two runs planned together
+each see none of the other's legs until they are queued, so each can fill
+the pool to the cap: the pool's backlog is bounded by the cap times the
+plans racing, not by the cap alone.
 
 ``check``: no fork PR reaches a self-hosted runner
 ---------------------------------------------------
@@ -113,7 +144,8 @@ Examples
 ...     {"os": "macos-latest"},
 ...     {"os": "ubuntu-latest"},
 ... ]
->>> [x["runs_on"] for x in allocate(legs, ("os",), {POOLS[0]: 1})]
+>>> one_idle = Backlog(POOLS[0], runners=1)
+>>> [x["runs_on"] for x in allocate(legs, ("os",), {POOLS[0]: one_idle})]
 [['self-hosted', 'macOS', 'ARM64'], 'macos-latest', 'ubuntu-latest']
 >>> truth(
 ...     parse_expr(
@@ -153,17 +185,48 @@ class Pool(NamedTuple):
     labels: "tuple[str, ...]"
     #: The variable that opts a repository in (``true``).
     opt_in: str
+    #: How long a leg takes on one of the pool's runners, as a fraction of
+    #: the same leg on a hosted runner. Rounded UP from what was measured,
+    #: so a doubtful case goes hosted.
+    leg_time: float
+    #: How many jobs on the hosted labels run at once: GitHub's concurrency
+    #: cap for them, per account, so other repositories' jobs share it.
+    hosted_slots: int
+    #: The latest a leg may finish on the pool, in hosted legs from now:
+    #: the most backlog one plan may leave it.
+    max_backlog: float
 
 
 #: The org's self-hosted pools. macOS: a Mac running each job in a
 #: throwaway Tart VM (just-bashit's ``jb-runner-host``). ``macos-13`` and
 #: the ``-intel`` / ``-large`` images are x64, so they stay hosted.
+#:
+#: Measured in just-makeit's CI, 2026-11-26 to 29, 223 runs
+#: (just-buildit.github.io#265): the Mac mini ran a test leg in 0.35 to
+#: 0.53 of the time the hosted 3-CPU M1 took for the same leg the same day
+#: (median 0.39, 69 legs on the Mac in 8 such pairs), so a leg there costs
+#: 0.5 of a hosted one. Hosted macOS jobs ran 5 at once for 63% of the time
+#: any ran and more than 5 for 3%: GitHub Free's macOS cap is 5.
+#:
+#: ``max_backlog``: a leg on the pool must finish within the time a hosted
+#: leg waits at the 90th percentile plus one Mac leg -- 117.4 min of queue
+#: (411 hosted test legs, created to started; median 24.6, max 212) plus
+#: 16.9 min, the Mac's median leg -- which is 134.3 min, or 3.2 hosted
+#: legs of 41.8 min (their median). With ``leg_time`` 0.5 that is 6 legs
+#: per runner, a busy one's included. The median wait would cap it at one
+#: hosted leg: 2 legs for an idle runner, 1 for a busy one, little more
+#: than idle-only. Past the 90th percentile the pool is relieving a queue
+#: deeper than nine in ten of those measured, and an outage would cost more
+#: legs than that rarely saves.
 POOLS = (
     Pool(
         "macOS ARM64",
         re.compile(r"^macos-(latest|1[4-9]|[2-9][0-9])(-xlarge)?$"),
         ("self-hosted", "macOS", "ARM64"),
         "JB_SELF_HOSTED_MACOS",
+        leg_time=0.5,
+        hosted_slots=5,
+        max_backlog=3.2,
     ),
 )
 
@@ -292,17 +355,24 @@ def _workflow_refs(ref: str) -> "list[str]":
     return out
 
 
-def idle(
+class Runners(NamedTuple):
+    """A pool's online runners in groups this repository may use."""
+
+    online: int = 0
+    busy: int = 0
+
+
+def runners(
     fetch: Fetch, org: str, repo: str, private: bool, workflow_ref: str = ""
-) -> "dict[Pool, int]":
-    """Idle runners of each pool in a group *repo* may use.
+) -> "dict[Pool, Runners]":
+    """Online and busy runners of each pool in a group *repo* may use.
 
     A group restricted to selected workflows is usable only when it lists
     *workflow_ref* exactly, in full or ``@branch`` form; an empty
     *workflow_ref* (no ``--workflow``, or a reusable workflow's run) matches
     no such group. On a pull request the ref is ``refs/pull/N/merge``, so a
-    group pinned to ``main`` is not counted there. Raises on any API
-    failure.
+    group pinned to ``main`` is not counted there. A runner is busy unless
+    the API says ``busy: false``. Raises on any API failure.
     """
     usable = set()
     for g in _paged(
@@ -331,7 +401,7 @@ def idle(
         elif vis not in ("all", "private"):
             continue
         usable.add(g["id"])
-    counts = {p: 0 for p in POOLS}
+    counts = {p: Runners() for p in POOLS}
     # A runner's group is read from the group's own listing. The org-wide
     # `/actions/runners` carries no group field at all, so filtering it on
     # one excluded every runner and no leg ever went self-hosted.
@@ -341,23 +411,35 @@ def idle(
             f"/orgs/{org}/actions/runner-groups/{gid}/runners",
             "runners",
         ):
-            if r.get("status") != "online" or r.get("busy") is not False:
+            if r.get("status") != "online":
                 continue
+            busy = r.get("busy") is not False
             have = {
                 str(x.get("name", "")).lower() for x in r.get("labels", [])
             }
             for p in POOLS:
                 if {x.lower() for x in p.labels} <= have:
-                    counts[p] += 1
+                    n = counts[p]
+                    counts[p] = Runners(n.online + 1, n.busy + busy)
     return counts
 
 
-def queued(fetch: Fetch, repo: str) -> "dict[Pool, int]":
-    """This repository's jobs already waiting for each pool's runners.
+class Queues(NamedTuple):
+    """This repository's jobs ahead of a new leg, on each side of a pool."""
 
-    Each will take the next idle runner of its pool, so the picker counts
-    them against the idle ones. A job already running is not counted: its
-    runner is busy, and :func:`idle` has left it out. Read with the run's
+    #: Waiting for one of the pool's runners.
+    pool: int = 0
+    #: Running or waiting on one of the hosted labels the pool replaces.
+    hosted: int = 0
+
+
+def queued(fetch: Fetch, repo: str) -> "dict[Pool, Queues]":
+    """This repository's jobs ahead of a new leg, for each pool.
+
+    On the pool, the jobs waiting for its runners: a running one is
+    already a busy runner (:func:`runners`). On the hosted side, every job
+    running or waiting on one of the labels the pool replaces: each holds
+    or will hold one of the hosted slots. Read with the run's
     ``GITHUB_TOKEN`` (``actions: read``); raises on any API failure.
     """
     runs: "dict[Any, dict[str, Any]]" = {}
@@ -368,17 +450,24 @@ def queued(fetch: Fetch, repo: str) -> "dict[Pool, int]":
             "workflow_runs",
         ):
             runs[r["id"]] = r
-    counts = {p: 0 for p in POOLS}
+    counts = {p: Queues() for p in POOLS}
     for rid in runs:
         for j in _paged(
             fetch, f"/repos/{repo}/actions/runs/{rid}/jobs", "jobs"
         ):
-            if j.get("status") not in WAITING:
-                continue
-            have = {str(x).lower() for x in j.get("labels") or []}
+            state = j.get("status")
+            labels = [str(x) for x in j.get("labels") or []]
+            have = {x.lower() for x in labels}
             for p in POOLS:
-                if {x.lower() for x in p.labels} <= have:
-                    counts[p] += 1
+                n = counts[p]
+                if state in WAITING and {x.lower() for x in p.labels} <= have:
+                    counts[p] = n._replace(pool=n.pool + 1)
+                elif (
+                    state in WAITING + ("in_progress",)
+                    and len(labels) == 1
+                    and p.hosted.match(labels[0])
+                ):
+                    counts[p] = n._replace(hosted=n.hosted + 1)
     return counts
 
 
@@ -389,17 +478,73 @@ def pool_of(label: str) -> "Pool | None":
     return None
 
 
+class Backlog:
+    """Where a pool's next leg would finish first: its runners or hosted.
+
+    Times are in hosted legs. The *n*-th job ahead on the pool's
+    *runners* starts once ``ceil(n / runners)`` rounds of legs are done,
+    each round :attr:`Pool.leg_time` long; on the hosted side, the same
+    over :attr:`Pool.hosted_slots`. A leg goes to the pool only when it
+    would finish there strictly SOONER, so a tie stays hosted, and no
+    later than :attr:`Pool.max_backlog`, however deep the hosted queue.
+
+    >>> b = Backlog(POOLS[0], runners=1, ahead=1, hosted_ahead=12)
+    >>> [b.take() for _ in range(6)]
+    [True, True, True, True, False, False]
+    >>> b.taken, b.ahead, b.hosted_ahead
+    (4, 5, 14)
+    >>> deep = Backlog(POOLS[0], runners=1, hosted_ahead=100)
+    >>> sum(deep.take() for _ in range(10))
+    6
+    """
+
+    def __init__(
+        self,
+        pool: Pool,
+        runners: int = 0,
+        ahead: int = 0,
+        hosted_ahead: int = 0,
+    ) -> None:
+        #: The pool's online runners.
+        self.pool, self.runners = pool, runners
+        #: Jobs ahead of the next leg on the pool, and on the hosted side.
+        self.ahead, self.hosted_ahead = ahead, hosted_ahead
+        #: Legs this plan gave the pool.
+        self.taken = 0
+
+    def finish(self) -> "tuple[float, float]":
+        """When the next leg would finish on the pool, and hosted."""
+        mine = (
+            math.ceil((self.ahead + 1) / self.runners) * self.pool.leg_time
+            if self.runners
+            else math.inf
+        )
+        theirs = math.ceil((self.hosted_ahead + 1) / self.pool.hosted_slots)
+        return mine, float(theirs)
+
+    def take(self) -> bool:
+        """Place the next leg; True when it goes to the pool."""
+        mine, theirs = self.finish()
+        if mine < theirs and mine <= self.pool.max_backlog:
+            self.ahead += 1
+            self.taken += 1
+            return True
+        self.hosted_ahead += 1
+        return False
+
+
 def allocate(
     legs: "list[dict[str, Any]]",
     keys: "Iterable[str]",
-    free: "dict[Pool, int]",
+    backlogs: "dict[Pool, Backlog]",
 ) -> "list[dict[str, Any]]":
-    """Each leg with a ``runs_on``; spends *free* in leg order.
+    """Each leg with a ``runs_on``, placed by *backlogs* in leg order.
 
     A leg's hosted label is the value of the first of *keys* it has, and
     must be a GitHub-hosted image (:data:`HOSTED`): anything else -- not
     only ``self-hosted`` but ``macOS`` -- can only be met by a self-hosted
-    runner, and would carry one past the fork check.
+    runner, and would carry one past the fork check. A leg of a pool with
+    no backlog keeps its hosted label.
     """
     keys = tuple(keys)
     out = []
@@ -413,8 +558,7 @@ def allocate(
             raise ValueError(f"a leg's label is not a hosted image: {label}")
         p = pool_of(label)
         runs_on: "str | list[str]" = label
-        if p is not None and free.get(p, 0) > 0:
-            free[p] -= 1
+        if p is not None and p in backlogs and backlogs[p].take():
             runs_on = list(p.labels)
         out.append({**leg, "runs_on": runs_on})
     return out
@@ -480,7 +624,7 @@ def pick(
         parsed.append((line, m))
 
     log: "list[str]" = []
-    free = {p: 0 for p in POOLS}
+    backlogs: "dict[Pool, Backlog]" = {}
     ok, why = trusted(env)
     asking = [p for p in POOLS if p in wanted]
     for p in list(asking):
@@ -501,7 +645,7 @@ def pick(
         org_fetch = fetch or http_fetch(api, env[TOKEN_ENV])
         repo_fetch = fetch or http_fetch(api, env["GITHUB_TOKEN"])
         try:
-            counts = idle(
+            counts = runners(
                 org_fetch,
                 repo.split("/")[0],
                 repo,
@@ -515,12 +659,13 @@ def pick(
             asking = []
         else:
             for p in asking:
-                free[p] = max(0, counts[p] - waiting[p])
-                if waiting[p]:
-                    log.append(
-                        f"{p.name}: {waiting[p]} job(s) already queued for "
-                        f"{counts[p]} idle runner(s)"
-                    )
+                r, q = counts[p], waiting[p]
+                backlogs[p] = Backlog(p, r.online, r.busy + q.pool, q.hosted)
+                log.append(
+                    f"{p.name}: {r.online} runner(s) online, {r.busy} busy, "
+                    f"{q.pool} job(s) queued for them; {q.hosted} hosted "
+                    f"job(s) running or queued for {p.hosted_slots} slot(s)"
+                )
 
     out = []
     total = {p: [0, 0] for p in asking}
@@ -529,7 +674,7 @@ def pick(
             out.append(line)
             continue
         name = line.partition("=")[0]
-        legs = allocate(m["include"], keys, free)
+        legs = allocate(m["include"], keys, backlogs)
         for was, leg in zip(m["include"], legs):
             p = pool_of(str(next(was[k] for k in keys if k in was)))
             if p in total:
