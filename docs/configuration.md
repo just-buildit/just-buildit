@@ -273,11 +273,11 @@ ______________________________________________________________________
 
 just-buildit automatically runs the right repair tool for your platform:
 
-| Platform            | Auto-detected command                |
-| :------------------ | :----------------------------------- |
-| **Linux**           | `uvx auditwheel repair`              |
-| **macOS**           | `uvx --from delocate delocate-wheel` |
-| **Windows / MinGW** | `uvx delvewheel repair`              |
+| Platform    | Auto-detected command                |
+| :---------- | :----------------------------------- |
+| **Linux**   | `uvx auditwheel repair`              |
+| **macOS**   | `uvx --from delocate delocate-wheel` |
+| **Windows** | `uvx delvewheel repair`              |
 
 Override or disable repair in your config:
 
