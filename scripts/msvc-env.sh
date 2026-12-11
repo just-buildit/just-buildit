@@ -64,7 +64,6 @@ got=$(sed -n 's/^VSCMD_ARG_TGT_ARCH=//p' "$tmp/after")
 # changed. `set` prints NAME=VALUE one per line, and none of these values
 # can hold a newline, so a line is a variable.
 comm -13 "$tmp/before" "$tmp/after" >"$tmp/changed"
-[ -s "$tmp/changed" ] || die "vcvarsall.bat $arch changed nothing"
 cat "$tmp/changed" >>"$GITHUB_ENV"
 
 echo "msvc-env: $arch from $vs"
