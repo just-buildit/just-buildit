@@ -111,6 +111,21 @@ _std_vendor_src = case "x$$f" in \
         *)                   u="$(VENDOR_BASE_URL)$$f" ;; \
     esac
 
+# The executable bit of vendored file $f, derived from its CONTENT: set when
+# the file starts with `#!`, clear otherwise. The fetch is an HTTP GET from
+# Pages, which carries no file modes, so content is the one thing both ends
+# hold. Sets `want` (what the content says) and `have` (what the repo holds),
+# each `x` or `-`. `have` is read from the git index when the file is
+# tracked, because a Windows checkout may run with core.fileMode=false and
+# the filesystem then says nothing true about the mode; an untracked file
+# falls back to the filesystem.
+_std_mode = want=-; \
+    if [ "$$(head -c2 "$$f")" = '\#!' ]; then want=x; fi; \
+    have=-; \
+    if git ls-files --error-unmatch -- "$$f" >/dev/null 2>&1; then \
+        case "$$(git ls-files -s -- "$$f")" in 100755*) have=x ;; esac; \
+    elif [ -x "$$f" ]; then have=x; fi
+
 # ── Tooling ──────────────────────────────────────────────────────────────────
 # The ONLY place a tool binary is named. Versions live in pyproject.toml's dev
 # group and are pinned by uv.lock; humans, hooks and CI all reach the tools
@@ -2791,10 +2806,20 @@ standard-update: ## Re-fetch every vendored file from canonical
 	    fi; \
 	    if cmp -s "$$tmp" "$$f" 2>/dev/null; then rm -f "$$tmp"; \
 	    else mkdir -p "$$(dirname "$$f")"; \
-	         if [ -x "$$f" ]; then mv "$$tmp" "$$f"; chmod +x "$$f"; \
-	         else mv "$$tmp" "$$f"; chmod 644 "$$f"; fi; \
+	         mv "$$tmp" "$$f"; \
 	         echo "  updated $$f"; \
 	         if [ "$$f" = "$(STANDARD_FILE)" ]; then std_changed=1; fi; fi; \
+	    : "The mode follows the content, changed or not: a file whose bytes"; \
+	    : "already match can still have the wrong bit (#289)."; \
+	    $(_std_mode); \
+	    chmod 644 "$$f"; \
+	    if [ "$$want" = x ]; then chmod +x "$$f"; fi; \
+	    if [ "$$want" != "$$have" ]; then \
+	        if git ls-files --error-unmatch -- "$$f" >/dev/null 2>&1; then \
+	            git update-index --chmod=$$([ "$$want" = x ] && echo +x || echo -x) -- "$$f"; \
+	        fi; \
+	        echo "  mode    $$f ($$([ "$$want" = x ] && echo 'starts with #!, now executable' || echo 'no #!, now not executable'))"; \
+	    fi; \
 	done; \
 	if [ "$$std_changed" = 1 ]; then \
 	    echo "standard-update: $(STANDARD_FILE) changed — re-running with it"; \
@@ -2841,6 +2866,21 @@ standard-check: ## Verify every vendored file matches canonical
 	        fail=1; continue; \
 	    fi; \
 	    rm -f "$$tmp"; \
+	    $(_std_mode); \
+	    if [ "$$want" != "$$have" ]; then \
+	        if [ "$$want" = x ]; then \
+	            echo "ERROR: $$f starts with #! but is not executable."; \
+	            echo "  Fix: make standard-update, or chmod +x $$f and"; \
+	            echo "  git update-index --chmod=+x $$f."; \
+	        else \
+	            echo "ERROR: $$f has no #! but is executable."; \
+	            echo "  Fix: make standard-update, or chmod -x $$f and"; \
+	            echo "  git update-index --chmod=-x $$f."; \
+	        fi; \
+	        echo "  The mode of a vendored file follows its content: the"; \
+	        echo "  fetch carries bytes, not modes (#289)."; \
+	        fail=1; continue; \
+	    fi; \
 	    n=$$((n + 1)); \
 	done; \
 	[ "$$fail" -eq 0 ] || exit 1; \
