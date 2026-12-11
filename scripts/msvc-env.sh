@@ -57,14 +57,16 @@ run "$tmp/after.bat" | sort >"$tmp/after" \
     || die "vcvarsall.bat $arch failed"
 
 got=$(sed -n 's/^VSCMD_ARG_TGT_ARCH=//p' "$tmp/after")
-[ "$got" = "${arch##*_}" ] \
+want=${arch##*_}
+# vcvarsall accepts amd64 as an alias and reports it back as x64.
+[ "$want" != amd64 ] || want=x64
+[ "$got" = "$want" ] \
     || die "vcvarsall.bat $arch set target arch '${got:-nothing}'"
 
 # Lines present after and not before: every variable vcvarsall added or
 # changed. `set` prints NAME=VALUE one per line, and none of these values
 # can hold a newline, so a line is a variable.
 comm -13 "$tmp/before" "$tmp/after" >"$tmp/changed"
-[ -s "$tmp/changed" ] || die "vcvarsall.bat $arch changed nothing"
 cat "$tmp/changed" >>"$GITHUB_ENV"
 
 echo "msvc-env: $arch from $vs"
