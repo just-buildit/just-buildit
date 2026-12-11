@@ -49,15 +49,19 @@ trap 'rm -rf "$tmp"' EXIT
 # through bash's quoting, MSYS's argument conversion and cmd's own, and a
 # space in "Program Files" has to survive all three.
 printf '@set\r\n' >"$tmp/before.bat"
-printf '@call "%s" %s >nul || exit /b 1\r\n@set\r\n' "$vcvars" "$arch" \
-    >"$tmp/after.bat"
+# The arch variable is cleared first. vcvarsall's usage error leaves it alone
+# and exits 0, so an inherited x64 would otherwise pass the readback below for
+# an argument vcvarsall never accepted.
+printf '@set VSCMD_ARG_TGT_ARCH=\r\n@call "%s" %s >nul || exit /b 1\r\n@set\r\n' \
+    "$vcvars" "$arch" >"$tmp/after.bat"
 run() { cmd.exe //d //c "$(cygpath -w "$1")" | tr -d '\r'; }
 run "$tmp/before.bat" | sort >"$tmp/before"
 run "$tmp/after.bat" | sort >"$tmp/after" \
     || die "vcvarsall.bat $arch failed"
 
 got=$(sed -n 's/^VSCMD_ARG_TGT_ARCH=//p' "$tmp/after")
-want=${arch##*_}
+# vcvarsall matches case-insensitively and reports the arch in lower case.
+want=$(printf '%s' "${arch##*_}" | tr '[:upper:]' '[:lower:]')
 # vcvarsall accepts amd64 as an alias and reports it back as x64.
 [ "$want" != amd64 ] || want=x64
 [ "$got" = "$want" ] \
