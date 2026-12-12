@@ -122,13 +122,21 @@ _std_vendor_src = case "x$$f" in \
 # filesystem bit cannot be trusted either: on an all-executable mount (WSL
 # on /mnt/c, some network shares) chmod cannot clear it, so a comparison
 # could never pass (#296). `have` is then `?`: the mode is not checked until
-# the file is tracked, and standard-check says how many it skipped.
+# the file is tracked, and standard-check says how many it skipped. Only exit
+# 1 means untracked; any other failure is git itself broken (no repository,
+# a safe.directory refusal, a corrupt index) and fails the recipe (#302).
 _std_mode = want=-; \
     if [ "$$(head -c2 "$$f")" = '\#!' ]; then want=x; fi; \
     have=?; \
-    if git ls-files --error-unmatch -- "$$f" >/dev/null 2>&1; then \
+    gerr=$$(git ls-files --error-unmatch -- "$$f" 2>&1 >/dev/null); \
+    grc=$$?; \
+    if [ "$$grc" = 0 ]; then \
         have=-; \
         case "$$(git ls-files -s -- "$$f")" in 100755*) have=x ;; esac; \
+    elif [ "$$grc" != 1 ]; then \
+        echo "ERROR: git ls-files failed on $$f (exit $$grc), so its mode"; \
+        echo "  cannot be read: $$gerr"; \
+        exit 1; \
     fi
 
 # ── Tooling ──────────────────────────────────────────────────────────────────
