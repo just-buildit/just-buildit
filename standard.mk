@@ -2813,34 +2813,74 @@ _STD_SECTION_ORDER = Core Lint Aggregates C Python Rust Docs Doxygen Bench \
 standard-files: ## Print standard.mk and every vendored file (plumbing)
 	@printf '%s\n' $(STANDARD_FILE) $(VENDORED_FILES)
 
+# standard-update, in four steps (#305, #308, #310). The notes live here and
+# not in the recipe: a native Windows make hands the shell the whole recipe
+# as one command line, which is cut at 8191 characters, so every character
+# in the recipe counts (tests/test_std_modes.py holds its size).
+#
+# 1. Fetch every file into a staging dir and read its mode: the content rule
+#    from the FETCHED copy, tracked / intent-to-add / unmerged from git, for
+#    the real path. A failed fetch or a broken git leaves everything as it
+#    was. The mode follows the content even when the bytes already match (a
+#    file can have the wrong bit, #289).
+# 2. Take git's index.lock exclusively (another git running is a refusal,
+#    before any file is touched), copy the index into it, re-read what step 1
+#    decided from that copy and refuse if it differs (another git changed the
+#    index in between), read each oid and flag from the copy, and edit it.
+#    Only the index MODE changes: --cacheinfo keeps the entry's blob, where
+#    --chmod would stage the file's new bytes (#295). --cacheinfo drops the
+#    entry's flags; ls-files -v shows S skip-worktree, h assume-unchanged, s
+#    both (#299), and they are put back. The path git prints is relative to
+#    the cwd, so it is made absolute here (--path-format=absolute needs git
+#    2.31; the floor is 2.25).
+# 3. Replace the files; every step fails the run. A failure here can leave
+#    some files replaced under the old index (ordinary drift: the run exits
+#    non-zero, the lock is removed, standard-check names what differs).
+# 4. Rename the lock over the index and only then report the mode changes.
+#    The rename is the commit point: signals are ignored from there, so an
+#    update that has succeeded is reported as one, not as 130 or 143.
+#    Exit 0 is guaranteed when the signal reaches only the recipe's shell. A
+#    terminal Ctrl-C also kills make, which then exits 130; the update is
+#    complete either way.
+#
+# dash skips an EXIT trap on a fatal signal, so each signal exits by hand. The
+# cleanup ignores signals first (a second one during it would make dash
+# abandon it, and removes the lock before the slower stage. lock_owned is not
+# cleared after the lock goes: the cleanup runs once, from the EXIT trap only,
+# with signals ignored. Right after the final rename succeeds the EXIT trap is
+# disarmed and signals stay ignored (`trap '' ...`, not `trap - ...`, which
+# would restore the defaults): whatever fails after the rename, even a `cat`
+# under a shell run with -e, cannot reach the cleanup and remove a lock some
+# other git took right after ours was renamed away. Creating the lock and
+# owning it is one step, with signals ignored, so no empty lock is left
+# unowned.
+#
+# A pass that replaced standard.mk re-runs in a FRESH make, which re-parses
+# it: the list was parsed from the OLD one, so a canonical that adds a
+# vendored file needed two passes and the adopter bot runs one
+# (just-buildit.github.io#76). The second pass finds standard.mk unchanged,
+# so it cannot loop.
+# The vendored list reaches both recipes through the environment, not
+# inline: a repo with many vendored files would otherwise push them past the
+# Windows command-line limit above (the list is also not repeated per loop).
+standard-update standard-check: export _STD_FILES = $(STANDARD_FILE) $(VENDORED_FILES)
+
 standard-update: ## Re-fetch every vendored file from canonical
 	@if [ -z "$(STANDARD_URL)" ]; then \
 	    echo "standard-update: STANDARD_URL is empty — nothing is vendored"; \
 	    echo "  in this repo, so there is nothing to update."; \
 	    exit 0; \
 	fi; \
-	: "The list below is the one THIS make parsed, from the OLD standard.mk."; \
-	: "A canonical that adds a vendored file is fetched here, but the new"; \
-	: "entry it lists is not, and standard-check then failed: two passes"; \
-	: "needed, and the adopter bot runs one (just-buildit.github.io#76). So"; \
-	: "a pass that replaced standard.mk re-runs in a FRESH make, which"; \
-	: "re-parses it. That run finds standard.mk unchanged, so it cannot loop."; \
 	std_changed=0; \
-	: "In order (#305): (1) fetch every file and read every mode into a"; \
-	: "staging dir; (2) take git's index.lock and make every index edit on"; \
-	: "that copy; (3) replace the files; (4) rename the lock over the index."; \
-	: "A failure in (1) or (2) leaves the tree and the index exactly as they"; \
-	: "were. A failure in (3) can leave some files replaced under the old"; \
-	: "index, which is ordinary drift: the run exits non-zero and the lock"; \
-	: "is removed, and standard-check names what differs."; \
 	stage=$$($(_STD_TMPDIR)) || exit 1; \
 	lock_owned=; lock=; need_idx=; \
-	: "dash skips an EXIT trap on a fatal signal, so each one exits by hand."; \
-	trap 'rm -rf "$$stage"; if [ -n "$$lock_owned" ]; then rm -f "$$lock"; fi' EXIT; \
-	trap 'exit 130' INT; trap 'exit 143' TERM; \
-	trap 'exit 129' HUP; trap 'exit 141' PIPE; \
+	traps_on() { trap 'exit 130' INT; trap 'exit 143' TERM; \
+	             trap 'exit 129' HUP; trap 'exit 141' PIPE; }; \
+	traps_off() { trap "" INT TERM HUP PIPE; }; \
+	trap 'traps_off; if [ -n "$$lock_owned" ]; then rm -f "$$lock"; fi; rm -rf "$$stage"' EXIT; \
+	traps_on; \
 	i=0; : > "$$stage/plan"; \
-	for f in $(STANDARD_FILE) $(VENDORED_FILES); do \
+	for f in $$_STD_FILES; do \
 	    $(_std_vendor_src); \
 	    i=$$((i + 1)); new="$$stage/$$i"; \
 	    if ! curl -fsSL "$$u" -o "$$new" 2>/dev/null; then \
@@ -2848,9 +2888,6 @@ standard-update: ## Re-fetch every vendored file from canonical
 	        echo "  half-updated tree. Fix the fetch and re-run."; \
 	        exit 1; \
 	    fi; \
-	    : "The mode follows the content, changed or not: a file whose bytes"; \
-	    : "already match can still have the wrong bit (#289). The content is"; \
-	    : "the FETCHED copy; git is asked about the real path."; \
 	    real="$$f"; f="$$new"; $(_std_want); f="$$real"; $(_std_have); \
 	    if [ "$$have" != '?' ] && [ "$$want" != "$$have" ]; then \
 	        need_idx=1; \
@@ -2858,21 +2895,15 @@ standard-update: ## Re-fetch every vendored file from canonical
 	    printf '%s|%s|%s|%s\n' "$$f" "$$new" "$$want" "$$have" \
 	        >> "$$stage/plan"; \
 	done; \
-	: "Step 2, under git's own lock protocol: take index.lock exclusively"; \
-	: "(another git running is a refusal, before any file is touched), copy"; \
-	: "the index into it, read each oid and flag FROM THE COPY (nothing can"; \
-	: "change it now), edit it, and rename it over the index in step 4. The"; \
-	: "lock sits beside the index, so the rename is on one filesystem. The"; \
-	: "path git prints is relative to the cwd, and a GIT_INDEX_FILE built"; \
-	: "from it is resolved by git against the worktree top, so it is made"; \
-	: "absolute here (--path-format=absolute needs git 2.31; the floor is"; \
-	: "2.25)."; \
 	: > "$$stage/msgs"; \
 	if [ -n "$$need_idx" ]; then \
 	    idx=$$(git rev-parse --git-path index) || exit 1; \
 	    case "$$idx" in /*|[A-Za-z]:*) ;; *) idx="$$PWD/$$idx" ;; esac; \
 	    lock="$$idx.lock"; \
-	    if ! ( set -C; : > "$$lock" ) 2>/dev/null; then \
+	    traps_off; \
+	    if ( set -C; : > "$$lock" ) 2>/dev/null; then lock_owned=1; fi; \
+	    traps_on; \
+	    if [ -z "$$lock_owned" ]; then \
 	        if [ -e "$$lock" ]; then \
 	            echo "standard-update: $$lock exists, so another git may be"; \
 	            echo "  running. Nothing was changed. Wait for it, or remove"; \
@@ -2883,22 +2914,25 @@ standard-update: ## Re-fetch every vendored file from canonical
 	        fi; \
 	        exit 1; \
 	    fi; \
-	    lock_owned=1; \
 	    cp "$$idx" "$$lock" || exit 1; \
+	    while IFS='|' read -r f new want h1; do \
+	        GIT_INDEX_FILE="$$lock"; export GIT_INDEX_FILE; \
+	        $(_std_have); \
+	        unset GIT_INDEX_FILE; \
+	        if [ "$$have" != "$$h1" ]; then \
+	            echo "standard-update: the index changed under it ($$f was"; \
+	            echo "  '$$h1', now '$$have'). Nothing was changed. Re-run."; \
+	            exit 1; \
+	        fi; \
+	    done < "$$stage/plan"; \
 	    while IFS='|' read -r f new want have; do \
 	        if [ "$$have" != '?' ] && [ "$$want" != "$$have" ]; then \
 	            mode=100644; [ "$$want" = x ] && mode=100755; \
 	            oid=$$(GIT_INDEX_FILE="$$lock" git ls-files -s -- "$$f" | cut -d' ' -f2); \
 	            path=$$(GIT_INDEX_FILE="$$lock" git ls-files --full-name -- "$$f"); \
 	            flag=$$(GIT_INDEX_FILE="$$lock" git ls-files -v -- "$$f" | cut -c1); \
-	            : "Only the index MODE changes: --cacheinfo keeps the entry's blob."; \
-	            : "git update-index --chmod would also stage the file's new bytes,"; \
-	            : "leaving a partial index beside every other updated file (#295)."; \
 	            GIT_INDEX_FILE="$$lock" git update-index \
 	                --cacheinfo "$$mode,$$oid,$$path" || exit 1; \
-	            : "--cacheinfo rewrites the whole entry and drops its flags: ls-files"; \
-	            : "-v shows S skip-worktree, h assume-unchanged, s both (#299)."; \
-	            : "Put back what was there."; \
 	            case "$$flag" in S|s) \
 	                GIT_INDEX_FILE="$$lock" git update-index \
 	                    --skip-worktree -- "$$f" || exit 1 ;; \
@@ -2911,7 +2945,6 @@ standard-update: ## Re-fetch every vendored file from canonical
 	        fi; \
 	    done < "$$stage/plan"; \
 	fi; \
-	: "Step 3: replace the files. Every step fails the run."; \
 	while IFS='|' read -r f new want have; do \
 	    if ! cmp -s "$$new" "$$f" 2>/dev/null; then \
 	        mkdir -p "$$(dirname "$$f")" || exit 1; \
@@ -2922,10 +2955,10 @@ standard-update: ## Re-fetch every vendored file from canonical
 	    chmod 644 "$$f" || exit 1; \
 	    if [ "$$want" = x ]; then chmod +x "$$f" || exit 1; fi; \
 	done < "$$stage/plan"; \
-	: "Step 4: the index becomes the edited copy, and only then is the"; \
-	: "mode change reported."; \
 	if [ -n "$$lock_owned" ]; then \
-	    mv "$$lock" "$$idx" || exit 1; lock_owned=; \
+	    traps_off; \
+	    mv "$$lock" "$$idx" || exit 1; \
+	    trap - EXIT; trap '' INT TERM HUP PIPE; \
 	fi; \
 	cat "$$stage/msgs"; \
 	rm -rf "$$stage"; trap - EXIT INT TERM HUP PIPE; \
@@ -2943,7 +2976,7 @@ standard-check: ## Verify every vendored file matches canonical
 	    exit 0; \
 	fi; \
 	n=0; fail=0; untracked=0; skipped=; \
-	for f in $(STANDARD_FILE) $(VENDORED_FILES); do \
+	for f in $$_STD_FILES; do \
 	    $(_std_vendor_src); \
 	    if [ ! -f "$$f" ]; then \
 	        echo "ERROR: $$f is vendored but missing from this repo."; \
