@@ -114,17 +114,22 @@ _std_vendor_src = case "x$$f" in \
 # The executable bit of vendored file $f, derived from its CONTENT: set when
 # the file starts with `#!`, clear otherwise. The fetch is an HTTP GET from
 # Pages, which carries no file modes, so content is the one thing both ends
-# hold. Sets `want` (what the content says) and `have` (what the repo holds),
-# each `x` or `-`. `have` is read from the git index when the file is
-# tracked, because a Windows checkout may run with core.fileMode=false and
-# the filesystem then says nothing true about the mode; an untracked file
-# falls back to the filesystem.
+# hold. mirror.yml's "Set modes from content" step repeats the `#!` rule;
+# change both. Sets `want` (what the content says) and `have` (what the repo
+# holds), `x` or `-`. `have` is read from the git index, because a Windows
+# checkout may run with core.fileMode=false and the filesystem then says
+# nothing true about the mode. An UNTRACKED file has no index entry, and its
+# filesystem bit cannot be trusted either: on an all-executable mount (WSL
+# on /mnt/c, some network shares) chmod cannot clear it, so a comparison
+# could never pass (#296). `have` is then `?`: the mode is not checked until
+# the file is tracked, and standard-check says how many it skipped.
 _std_mode = want=-; \
     if [ "$$(head -c2 "$$f")" = '\#!' ]; then want=x; fi; \
-    have=-; \
+    have=?; \
     if git ls-files --error-unmatch -- "$$f" >/dev/null 2>&1; then \
+        have=-; \
         case "$$(git ls-files -s -- "$$f")" in 100755*) have=x ;; esac; \
-    elif [ -x "$$f" ]; then have=x; fi
+    fi
 
 # ── Tooling ──────────────────────────────────────────────────────────────────
 # The ONLY place a tool binary is named. Versions live in pyproject.toml's dev
@@ -2814,10 +2819,14 @@ standard-update: ## Re-fetch every vendored file from canonical
 	    $(_std_mode); \
 	    chmod 644 "$$f"; \
 	    if [ "$$want" = x ]; then chmod +x "$$f"; fi; \
-	    if [ "$$want" != "$$have" ]; then \
-	        if git ls-files --error-unmatch -- "$$f" >/dev/null 2>&1; then \
-	            git update-index --chmod=$$([ "$$want" = x ] && echo +x || echo -x) -- "$$f"; \
-	        fi; \
+	    : "Only the index MODE changes: --cacheinfo keeps the entry's blob."; \
+	    : "git update-index --chmod would also stage the file's new bytes,"; \
+	    : "leaving a partial index beside every other updated file (#295)."; \
+	    if [ "$$have" != '?' ] && [ "$$want" != "$$have" ]; then \
+	        mode=100644; [ "$$want" = x ] && mode=100755; \
+	        oid=$$(git ls-files -s -- "$$f" | cut -d' ' -f2); \
+	        path=$$(git ls-files --full-name -- "$$f"); \
+	        git update-index --cacheinfo "$$mode,$$oid,$$path" || exit 1; \
 	        echo "  mode    $$f ($$([ "$$want" = x ] && echo 'starts with #!, now executable' || echo 'no #!, now not executable'))"; \
 	    fi; \
 	done; \
@@ -2834,7 +2843,7 @@ standard-check: ## Verify every vendored file matches canonical
 	    echo "  pass; unset it only if you mean it."; \
 	    exit 0; \
 	fi; \
-	n=0; fail=0; \
+	n=0; fail=0; untracked=0; \
 	for f in $(STANDARD_FILE) $(VENDORED_FILES); do \
 	    $(_std_vendor_src); \
 	    if [ ! -f "$$f" ]; then \
@@ -2867,15 +2876,16 @@ standard-check: ## Verify every vendored file matches canonical
 	    fi; \
 	    rm -f "$$tmp"; \
 	    $(_std_mode); \
-	    if [ "$$want" != "$$have" ]; then \
+	    if [ "$$have" = '?' ]; then untracked=$$((untracked + 1)); \
+	    elif [ "$$want" != "$$have" ]; then \
 	        if [ "$$want" = x ]; then \
 	            echo "ERROR: $$f starts with #! but is not executable."; \
-	            echo "  Fix: make standard-update, or chmod +x $$f and"; \
-	            echo "  git update-index --chmod=+x $$f."; \
+	            echo "  Fix: make standard-update (it sets the index mode and"; \
+	            echo "  leaves the file's content unstaged)."; \
 	        else \
 	            echo "ERROR: $$f has no #! but is executable."; \
-	            echo "  Fix: make standard-update, or chmod -x $$f and"; \
-	            echo "  git update-index --chmod=-x $$f."; \
+	            echo "  Fix: make standard-update (it sets the index mode and"; \
+	            echo "  leaves the file's content unstaged)."; \
 	        fi; \
 	        echo "  The mode of a vendored file follows its content: the"; \
 	        echo "  fetch carries bytes, not modes (#289)."; \
@@ -2888,7 +2898,11 @@ standard-check: ## Verify every vendored file matches canonical
 	    echo "ERROR: standard-check compared 0 files — it did not run."; \
 	    exit 1; \
 	fi; \
-	echo "standard-check: $$n vendored file(s) match canonical"
+	echo "standard-check: $$n vendored file(s) match canonical"; \
+	if [ "$$untracked" -gt 0 ]; then \
+	    echo "  mode NOT checked on $$untracked untracked file(s): git add them,"; \
+	    echo "  or the executable bit is never compared (#296)."; \
+	fi
 
 # Help completeness, both directions: every listed target carries a
 # description, and every target that exists is listed.
