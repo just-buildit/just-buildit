@@ -1477,13 +1477,20 @@ endif
 # TIMEOUT_MIN, INTERVAL and QUIET are read from the environment, which is
 # where make puts a command-line variable: `make pr-watch PR=12
 # TIMEOUT_MIN=90` reaches the script. Its header documents each.
+#
+# PR_WATCH_GATE is the check the watch requires before it calls a PR green:
+# by default CI_CHECK_NAME, the gate HAS_RELEASE's ruleset reads, and empty
+# (nothing required) where HAS_RELEASE is off. Without it, the four quick
+# `CI image` checks a repin push adds settled "green" before the CI run had
+# started (#324). Set it empty to watch a repo with no such gate.
 ifeq ($(HAS_PR_WATCH),1)
 STD_TARGETS    += pr-watch
 VENDORED_FILES += scripts/pr-watch.sh
+PR_WATCH_GATE  ?= $(CI_CHECK_NAME)
 
 pr-watch: ## PR=<n> — report whether a PR landed or is genuinely failing (never merges)
 	@test -n '$(PR)' || { echo "usage: make pr-watch PR=<number>"; exit 2; }
-	@bash scripts/pr-watch.sh '$(PR)'
+	@GATE='$(PR_WATCH_GATE)' bash scripts/pr-watch.sh '$(PR)'
 endif
 
 # ── train ────────────────────────────────────────────────────────────────────
@@ -2401,8 +2408,12 @@ endif
 #                          arches, before it is pinned; empty runs none
 #   CI_IMAGE_LANDING       pr: open a repin PR (the org lets Actions);
 #                          branch: push ci/repin-image and stop (it doesn't)
-#   CI_IMAGE_CI_WORKFLOW   the workflow a repin dispatches, since a push or PR
-#                          made with GITHUB_TOKEN starts none
+#   CI_IMAGE_CI_WORKFLOW   the workflow a repin dispatches when GITHUB_TOKEN
+#                          pushed it: that push's `pull_request` run waits
+#                          at action_required (#94). With the repin App's
+#                          secrets (CI_IMAGE_APP_CLIENT_ID and
+#                          CI_IMAGE_APP_PRIVATE_KEY) the PR's own run is the
+#                          gate and nothing is dispatched (#324)
 #   CI_IMAGE_USER          the uid ci-shell runs as (the runner's is 1001)
 #   CI_IMAGE_BASE_REGISTRY where an official base is fetched from, e.g.
 #                          public.ecr.aws/docker/library; empty: Docker Hub,
