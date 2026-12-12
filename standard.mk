@@ -125,19 +125,32 @@ _std_vendor_src = case "x$$f" in \
 # the file is tracked, and standard-check says how many it skipped. Only exit
 # 1 means untracked; any other failure is git itself broken (no repository,
 # a safe.directory refusal, a corrupt index) and fails the recipe (#302).
-_std_mode = want=-; \
-    if [ "$$(head -c2 "$$f")" = '\#!' ]; then want=x; fi; \
-    have=?; \
+#
+# Two halves so standard-update can read the content rule from a FETCHED copy
+# (the file on disk is still the old one) while git is asked about the real
+# path (#305): _std_want reads $$f's bytes, _std_have asks git about $$f.
+_std_want = want=-; \
+    if [ "$$(head -c2 "$$f")" = '\#!' ]; then want=x; fi
+_std_mode = $(_std_want); $(_std_have)
+_std_have = have=?; \
     gerr=$$(git ls-files --error-unmatch -- "$$f" 2>&1 >/dev/null); \
     grc=$$?; \
     if [ "$$grc" = 0 ]; then \
+        : "An unmerged entry has three stage lines, not one mode."; \
+        if [ -n "$$(git ls-files -u -- "$$f")" ]; then \
+            echo "ERROR: $$f is unmerged; resolve it first."; \
+            exit 1; \
+        fi; \
         have=-; \
         case "$$(git ls-files -s -- "$$f")" in 100755*) have=x ;; esac; \
         : "An intent-to-add entry (git add -N) holds the EMPTY blob, so a"; \
         : "mode change would stage a 0-byte file: treat it as untracked."; \
-        if [ -n "$$(git diff --name-only --diff-filter=A -- "$$f")" ]; then \
-            have=?; \
-        fi; \
+        : "Read from the entry's own flags (0x20000000, shown by --debug):"; \
+        : "git diff --diff-filter=A misses an ITA entry that also carries"; \
+        : "assume-unchanged or skip-worktree (issue 307). Measured on 2.25.1"; \
+        : "and 2.53.0 alike; 2.25 is the floor tested."; \
+        gflags=$$(git ls-files --debug -- "$$f" | sed -n 's/.*flags: //p'); \
+        if [ $$((0x$${gflags:-0} & 0x20000000)) -ne 0 ]; then have=?; fi; \
     elif [ "$$grc" != 1 ]; then \
         echo "ERROR: git ls-files failed on $$f (exit $$grc), so its mode"; \
         echo "  cannot be read: $$gerr"; \
@@ -2813,23 +2826,61 @@ standard-update: ## Re-fetch every vendored file from canonical
 	: "a pass that replaced standard.mk re-runs in a FRESH make, which"; \
 	: "re-parses it. That run finds standard.mk unchanged, so it cannot loop."; \
 	std_changed=0; \
+	: "Two phases (#305). Phase 1 fetches every file and reads every mode"; \
+	: "(git) into a staging dir, so a failed fetch or a broken git leaves the"; \
+	: "tree and the index exactly as they were. Phase 2 replaces the files."; \
+	stage=$$($(_STD_TMPDIR)) || exit 1; \
+	lock_owned=; lock=; need_idx=; \
+	trap 'rm -rf "$$stage"; if [ -n "$$lock_owned" ]; then rm -f "$$lock"; fi' EXIT; \
+	i=0; : > "$$stage/plan"; \
 	for f in $(STANDARD_FILE) $(VENDORED_FILES); do \
 	    $(_std_vendor_src); \
-	    tmp=$$($(_STD_TMP)) || exit 1; \
-	    if ! curl -fsSL "$$u" -o "$$tmp" 2>/dev/null; then \
-	        rm -f "$$tmp"; \
+	    i=$$((i + 1)); new="$$stage/$$i"; \
+	    if ! curl -fsSL "$$u" -o "$$new" 2>/dev/null; then \
 	        echo "standard-update: cannot fetch $$u — refusing to leave a"; \
 	        echo "  half-updated tree. Fix the fetch and re-run."; \
 	        exit 1; \
 	    fi; \
-	    if cmp -s "$$tmp" "$$f" 2>/dev/null; then rm -f "$$tmp"; \
-	    else mkdir -p "$$(dirname "$$f")"; \
-	         mv "$$tmp" "$$f"; \
-	         echo "  updated $$f"; \
-	         if [ "$$f" = "$(STANDARD_FILE)" ]; then std_changed=1; fi; fi; \
 	    : "The mode follows the content, changed or not: a file whose bytes"; \
-	    : "already match can still have the wrong bit (#289)."; \
-	    $(_std_mode); \
+	    : "already match can still have the wrong bit (#289). The content is"; \
+	    : "the FETCHED copy; git is asked about the real path."; \
+	    real="$$f"; f="$$new"; $(_std_want); f="$$real"; $(_std_have); \
+	    oid=; path=; flag=; \
+	    if [ "$$have" != '?' ] && [ "$$want" != "$$have" ]; then \
+	        need_idx=1; \
+	        oid=$$(git ls-files -s -- "$$f" | cut -d' ' -f2); \
+	        path=$$(git ls-files --full-name -- "$$f"); \
+	        flag=$$(git ls-files -v -- "$$f" | cut -c1); \
+	    fi; \
+	    printf '%s|%s|%s|%s|%s|%s|%s\n' "$$f" "$$new" "$$want" "$$have" \
+	        "$$oid" "$$path" "$$flag" >> "$$stage/plan"; \
+	done; \
+	: "The index is all-or-nothing, under git's own lock protocol: take"; \
+	: "index.lock exclusively (another git running is a refusal, before any"; \
+	: "file is touched), copy the index into it, point every update-index at"; \
+	: "it, and rename it over the index only after the last succeeds. The"; \
+	: "lock sits beside the index, so the rename is on one filesystem."; \
+	: "File writes stay in place (a replaced file under an unchanged index"; \
+	: "is ordinary drift)."; \
+	if [ -n "$$need_idx" ]; then \
+	    idx=$$(git rev-parse --git-path index); \
+	    lock="$$idx.lock"; \
+	    if ! ( set -C; : > "$$lock" ) 2>/dev/null; then \
+	        echo "standard-update: $$lock exists, so another git may be running."; \
+	        echo "  Nothing was changed. Wait for it, or remove the lock if it"; \
+	        echo "  is stale, and re-run."; \
+	        exit 1; \
+	    fi; \
+	    lock_owned=1; \
+	    cp "$$idx" "$$lock"; \
+	fi; \
+	while IFS='|' read -r f new want have oid path flag; do \
+	    if ! cmp -s "$$new" "$$f" 2>/dev/null; then \
+	        mkdir -p "$$(dirname "$$f")"; \
+	        mv "$$new" "$$f"; \
+	        echo "  updated $$f"; \
+	        if [ "$$f" = "$(STANDARD_FILE)" ]; then std_changed=1; fi; \
+	    fi; \
 	    chmod 644 "$$f"; \
 	    if [ "$$want" = x ]; then chmod +x "$$f"; fi; \
 	    : "Only the index MODE changes: --cacheinfo keeps the entry's blob."; \
@@ -2837,22 +2888,24 @@ standard-update: ## Re-fetch every vendored file from canonical
 	    : "leaving a partial index beside every other updated file (#295)."; \
 	    if [ "$$have" != '?' ] && [ "$$want" != "$$have" ]; then \
 	        mode=100644; [ "$$want" = x ] && mode=100755; \
-	        oid=$$(git ls-files -s -- "$$f" | cut -d' ' -f2); \
-	        path=$$(git ls-files --full-name -- "$$f"); \
-	        flag=$$(git ls-files -v -- "$$f" | cut -c1); \
-	        git update-index --cacheinfo "$$mode,$$oid,$$path" || exit 1; \
+	        GIT_INDEX_FILE="$$lock" git update-index \
+	            --cacheinfo "$$mode,$$oid,$$path" || exit 1; \
 	        : "--cacheinfo rewrites the whole entry and drops its flags: ls-files"; \
 	        : "-v shows S skip-worktree, h assume-unchanged, s both (#299)."; \
 	        : "Put back what was there."; \
 	        case "$$flag" in S|s) \
-	            git update-index --skip-worktree -- "$$f" || exit 1 ;; \
+	            GIT_INDEX_FILE="$$lock" git update-index \
+	                --skip-worktree -- "$$f" || exit 1 ;; \
 	        esac; \
 	        case "$$flag" in h|s) \
-	            git update-index --assume-unchanged -- "$$f" || exit 1 ;; \
+	            GIT_INDEX_FILE="$$lock" git update-index \
+	                --assume-unchanged -- "$$f" || exit 1 ;; \
 	        esac; \
 	        echo "  mode    $$f ($$([ "$$want" = x ] && echo 'starts with #!, now executable' || echo 'no #!, now not executable'))"; \
 	    fi; \
-	done; \
+	done < "$$stage/plan"; \
+	if [ -n "$$lock_owned" ]; then mv "$$lock" "$$idx"; lock_owned=; fi; \
+	rm -rf "$$stage"; trap - EXIT; \
 	if [ "$$std_changed" = 1 ]; then \
 	    echo "standard-update: $(STANDARD_FILE) changed — re-running with it"; \
 	    exec $(MAKE) --no-print-directory standard-update; \
