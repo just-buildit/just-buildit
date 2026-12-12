@@ -122,13 +122,26 @@ _std_vendor_src = case "x$$f" in \
 # filesystem bit cannot be trusted either: on an all-executable mount (WSL
 # on /mnt/c, some network shares) chmod cannot clear it, so a comparison
 # could never pass (#296). `have` is then `?`: the mode is not checked until
-# the file is tracked, and standard-check says how many it skipped.
+# the file is tracked, and standard-check says how many it skipped. Only exit
+# 1 means untracked; any other failure is git itself broken (no repository,
+# a safe.directory refusal, a corrupt index) and fails the recipe (#302).
 _std_mode = want=-; \
     if [ "$$(head -c2 "$$f")" = '\#!' ]; then want=x; fi; \
     have=?; \
-    if git ls-files --error-unmatch -- "$$f" >/dev/null 2>&1; then \
+    gerr=$$(git ls-files --error-unmatch -- "$$f" 2>&1 >/dev/null); \
+    grc=$$?; \
+    if [ "$$grc" = 0 ]; then \
         have=-; \
         case "$$(git ls-files -s -- "$$f")" in 100755*) have=x ;; esac; \
+        : "An intent-to-add entry (git add -N) holds the EMPTY blob, so a"; \
+        : "mode change would stage a 0-byte file: treat it as untracked."; \
+        if [ -n "$$(git diff --name-only --diff-filter=A -- "$$f")" ]; then \
+            have=?; \
+        fi; \
+    elif [ "$$grc" != 1 ]; then \
+        echo "ERROR: git ls-files failed on $$f (exit $$grc), so its mode"; \
+        echo "  cannot be read: $$gerr"; \
+        exit 1; \
     fi
 
 # ── Tooling ──────────────────────────────────────────────────────────────────
@@ -2826,7 +2839,17 @@ standard-update: ## Re-fetch every vendored file from canonical
 	        mode=100644; [ "$$want" = x ] && mode=100755; \
 	        oid=$$(git ls-files -s -- "$$f" | cut -d' ' -f2); \
 	        path=$$(git ls-files --full-name -- "$$f"); \
+	        flag=$$(git ls-files -v -- "$$f" | cut -c1); \
 	        git update-index --cacheinfo "$$mode,$$oid,$$path" || exit 1; \
+	        : "--cacheinfo rewrites the whole entry and drops its flags: ls-files"; \
+	        : "-v shows S skip-worktree, h assume-unchanged, s both (#299)."; \
+	        : "Put back what was there."; \
+	        case "$$flag" in S|s) \
+	            git update-index --skip-worktree -- "$$f" || exit 1 ;; \
+	        esac; \
+	        case "$$flag" in h|s) \
+	            git update-index --assume-unchanged -- "$$f" || exit 1 ;; \
+	        esac; \
 	        echo "  mode    $$f ($$([ "$$want" = x ] && echo 'starts with #!, now executable' || echo 'no #!, now not executable'))"; \
 	    fi; \
 	done; \
@@ -2843,7 +2866,7 @@ standard-check: ## Verify every vendored file matches canonical
 	    echo "  pass; unset it only if you mean it."; \
 	    exit 0; \
 	fi; \
-	n=0; fail=0; untracked=0; \
+	n=0; fail=0; untracked=0; skipped=; \
 	for f in $(STANDARD_FILE) $(VENDORED_FILES); do \
 	    $(_std_vendor_src); \
 	    if [ ! -f "$$f" ]; then \
@@ -2876,7 +2899,8 @@ standard-check: ## Verify every vendored file matches canonical
 	    fi; \
 	    rm -f "$$tmp"; \
 	    $(_std_mode); \
-	    if [ "$$have" = '?' ]; then untracked=$$((untracked + 1)); \
+	    if [ "$$have" = '?' ]; then \
+	        untracked=$$((untracked + 1)); skipped="$$skipped $$f"; \
 	    elif [ "$$want" != "$$have" ]; then \
 	        if [ "$$want" = x ]; then \
 	            echo "ERROR: $$f starts with #! but is not executable."; \
@@ -2898,10 +2922,12 @@ standard-check: ## Verify every vendored file matches canonical
 	    echo "ERROR: standard-check compared 0 files — it did not run."; \
 	    exit 1; \
 	fi; \
-	echo "standard-check: $$n vendored file(s) match canonical"; \
+	echo "standard-check: $$n vendored file(s) match canonical (content)"; \
 	if [ "$$untracked" -gt 0 ]; then \
-	    echo "  mode NOT checked on $$untracked untracked file(s): git add them,"; \
-	    echo "  or the executable bit is never compared (#296)."; \
+	    echo "  mode compared on $$((n - untracked)) of $$n; NOT checked on"; \
+	    echo "  $$untracked untracked or intent-to-add file(s):$$skipped"; \
+	    echo "  git add them (not -N), or their executable bit is never"; \
+	    echo "  compared (#296)."; \
 	fi
 
 # Help completeness, both directions: every listed target carries a
