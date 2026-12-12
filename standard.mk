@@ -2390,7 +2390,13 @@ endif
 #
 #   CI_IMAGE_REPO          the registry repository, e.g. ghcr.io/<org>/<repo>-ci
 #   CI_IMAGE_BASES         base images, one image each (pin keys from digits)
-#   CI_IMAGE_GROUPS        bootstrap.toml groups the image installs
+#   CI_IMAGE_GROUPS        bootstrap.toml groups the image installs, by default
+#   CI_IMAGE_BASE_GROUPS   per base, the groups it installs instead: space-
+#                          separated tag=group,group entries (e.g.
+#                          ubuntu:26.10=dev,clang-rt,bench). The build and the
+#                          base's source hash both read it (ci-image.py
+#                          groups_for), so a base's pin moves only with its
+#                          own groups
 #   CI_IMAGE_SMOKE_TARGET  a make target run INSIDE each new image, on both
 #                          arches, before it is pinned; empty runs none
 #   CI_IMAGE_LANDING       pr: open a repin PR (the org lets Actions);
@@ -2412,12 +2418,13 @@ endif
 # The project's own extras -- a tool no package manager has -- go in an
 # optional docker/ci-extra.sh, whose --fingerprint lines join the fingerprint.
 ifeq ($(HAS_CI_IMAGE),1)
-STD_TARGETS += ci-image-config ci-image-check ci-image-build ci-image-smoke \
-               ci-image-base ci-shell
+STD_TARGETS += ci-image-config ci-image-check ci-image-owing ci-image-build \
+               ci-image-smoke ci-image-base ci-image-migrate ci-image-env ci-shell
 
 CI_IMAGE_REPO         ?=
 CI_IMAGE_BASES        ?= ubuntu:24.04
 CI_IMAGE_GROUPS       ?= dev
+CI_IMAGE_BASE_GROUPS  ?=
 CI_IMAGE_SMOKE_TARGET ?=
 CI_IMAGE_LANDING      ?= pr
 CI_IMAGE_CI_WORKFLOW  ?= ci.yml
@@ -2431,9 +2438,21 @@ VENDORED_FILES        += scripts/ci-image.py docker/ci.Dockerfile \
 
 $(call _std_require,CI_IMAGE_REPO,HAS_CI_IMAGE)
 
-_std_ci_image = CI_IMAGE_BASES='$(CI_IMAGE_BASES)' \
+# The one environment every ci-image.py call runs in: the image's and the
+# packager's. Make's recipes use it through the two names below, and the
+# workflow takes the same values from `make ci-image-env`, so the script's
+# answers cannot depend on which caller asked. The packager's variables are
+# set exactly when HAS_PACKAGER_IMAGE=1, as the script reads them.
+_std_ci_env = CI_IMAGE_BASES='$(CI_IMAGE_BASES)' \
+    CI_IMAGE_GROUPS='$(CI_IMAGE_GROUPS)' \
+    CI_IMAGE_BASE_GROUPS='$(CI_IMAGE_BASE_GROUPS)' \
     CI_IMAGE_BASE_REGISTRY='$(CI_IMAGE_BASE_REGISTRY)' \
-    CI_IMAGE_BASE_MIRROR='$(CI_IMAGE_BASE_MIRROR)' python3 scripts/ci-image.py
+    CI_IMAGE_BASE_MIRROR='$(CI_IMAGE_BASE_MIRROR)' \
+    PACKAGER_IMAGE_ENABLED='$(if $(filter 1,$(HAS_PACKAGER_IMAGE)),1,0)' \
+    PACKAGER_GROUPS='$(PACKAGER_GROUPS)' \
+    PACKAGER_BASE_AMD64='$(PACKAGER_IMAGE_BASE_AMD64)' \
+    PACKAGER_BASE_ARM64='$(PACKAGER_IMAGE_BASE_ARM64)'
+_std_ci_image = $(_std_ci_env) python3 scripts/ci-image.py
 
 # Offline: the pin is complete, well formed, and built from this tree's
 # image sources. So it hangs off `lint` -- a PR that edits the Dockerfile,
@@ -2446,7 +2465,8 @@ ci-image-check: ## Fail unless CI_IMAGE_PIN pins an image built from this tree
 # What the workflow reads, so the Makefile is the one place these are set.
 ci-image-config: ## Print the CI image settings as KEY=VALUE (plumbing)
 	@printf '%s\n' 'repo=$(CI_IMAGE_REPO)' 'bases=$(CI_IMAGE_BASES)' \
-	    'groups=$(CI_IMAGE_GROUPS)' 'smoke=$(CI_IMAGE_SMOKE_TARGET)' \
+	    'groups=$(CI_IMAGE_GROUPS)' 'base_groups=$(CI_IMAGE_BASE_GROUPS)' \
+	    'smoke=$(CI_IMAGE_SMOKE_TARGET)' \
 	    'landing=$(CI_IMAGE_LANDING)' 'ci_workflow=$(CI_IMAGE_CI_WORKFLOW)' \
 	    'base_registry=$(CI_IMAGE_BASE_REGISTRY)' \
 	    'base_mirror=$(CI_IMAGE_BASE_MIRROR)' \
@@ -2456,18 +2476,34 @@ ci-image-config: ## Print the CI image settings as KEY=VALUE (plumbing)
 	      'packager_base_arm64=$(PACKAGER_IMAGE_BASE_ARM64)' \
 	      'packager_groups=$(PACKAGER_GROUPS)')
 
+# What the workflow rebuilds: the bases that owe, and whether the packager
+# owes, as KEY=VALUE lines the workflow appends to its outputs. The workflow
+# builds every base when CI_IMAGE_OWING_ALL=1 (a schedule, a dispatch, or a
+# refresh); otherwise only what the committed pin says owes.
+# The environment as `export` lines: the workflow evals it, so its steps and
+# these recipes read the same values.
+ci-image-env: ## Print the environment every ci-image.py call runs in (plumbing)
+	@$(_std_ci_image) env
+
+ci-image-owing: ## [CI_IMAGE_OWING_ALL=1] Print the bases and packager that owe a rebuild (plumbing)
+	@o=$$($(_std_ci_image) owing $(if $(CI_IMAGE_OWING_ALL),--all)) || exit 1; \
+	 $(if $(filter 1,$(HAS_PACKAGER_IMAGE)),p=$$($(_std_packager_image) packager-owes $(if $(CI_IMAGE_OWING_ALL),--all)) || exit 1,p=0); \
+	 printf 'owing=%s\n' "$$o"; printf 'packager_owes=%s\n' "$$p"
+
 # Builds the FIRST base for this machine's arch from the PINNED inputs, so a
 # local image is the pinned one. BASE=<image> picks another listed base.
 ci-image-build: ## [BASE=<image>] Build a CI image locally from the pinned inputs
 	@base='$(or $(BASE),$(firstword $(CI_IMAGE_BASES)))'; \
 	 k=$$($(_std_ci_image) key "$$base"); \
-	 eval "$$($(_std_ci_image) inputs)"; \
+	 eval "$$($(_std_ci_image) inputs | sed 's/^/export /')"; \
 	 ref=$$($(_std_ci_image) source "$$(eval echo "\$$CI_BASE_$$k")"); \
+	 snap=$$($(_std_ci_image) snapshot "$$base"); \
+	 groups=$$($(_std_ci_image) groups "$$base"); \
 	 docker buildx build --load -f docker/ci.Dockerfile \
-	   --build-arg BASE="$$ref" --build-arg APT_SNAPSHOT="$$CI_APT_SNAPSHOT" \
+	   --build-arg BASE="$$ref" --build-arg APT_SNAPSHOT="$$snap" \
 	   --build-arg JB_VERSION="$$CI_JB_VERSION" \
 	   --build-arg JB_SHA256="$$CI_JB_SHA256" \
-	   --build-arg CI_IMAGE_GROUPS='$(CI_IMAGE_GROUPS)' \
+	   --build-arg CI_IMAGE_GROUPS="$$groups" \
 	   -t "ci-image:$$k" .
 
 # Where the build fetches a pinned base from: the base itself, or under
@@ -2478,6 +2514,12 @@ ci-image-build: ## [BASE=<image>] Build a CI image locally from the pinned input
 ci-image-base: ## REF=<pinned base> Print where to fetch a pinned base from
 	@test -n '$(REF)' || { echo "usage: make ci-image-base REF=<base@digest>"; exit 1; }
 	@$(_std_ci_image) source '$(REF)'
+
+# Move a pin from the old single CI_IMAGE_SOURCE_HASH to the per-base ones.
+# No rebuild: refused unless the old hash still matches this tree's sources,
+# which proves the pinned images were built from exactly those bytes.
+ci-image-migrate: ## Move CI_IMAGE_PIN to per-base source hashes, no rebuild
+	@$(_std_ci_image) migrate --out '$(CI_IMAGE_PIN)'
 
 # Run INSIDE an image (IMAGE=<ref>), as CI_IMAGE_USER, on this checkout.
 ci-image-smoke: ## IMAGE=<ref> Run CI_IMAGE_SMOKE_TARGET inside an image
@@ -2523,12 +2565,7 @@ PACKAGER_GROUPS           ?= packager
 VENDORED_FILES            += docker/packager.Dockerfile
 $(call _std_require,PACKAGER_IMAGE_REPO,HAS_PACKAGER_IMAGE)
 
-_std_packager_image = PACKAGER_IMAGE_ENABLED=1 \
-    CI_IMAGE_BASES='$(CI_IMAGE_BASES)' \
-    PACKAGER_GROUPS='$(PACKAGER_GROUPS)' \
-    PACKAGER_BASE_AMD64='$(PACKAGER_IMAGE_BASE_AMD64)' \
-    PACKAGER_BASE_ARM64='$(PACKAGER_IMAGE_BASE_ARM64)' \
-    python3 scripts/ci-image.py
+_std_packager_image = $(_std_ci_image)
 
 # Offline, like ci-image-check: a PR that edits the packager's Dockerfile or
 # bootstrap.toml cannot merge on the old packager image.
@@ -2767,7 +2804,7 @@ _STD_SECTION = case "$$t" in \
     changelog-check|changelog-sections-check|changelog-assemble \
         |changelog-assembled-check|changelog-version-check) tsec="Changelog";; \
     test-examples) tsec="Examples";; \
-    ci-image-config|ci-image-check|ci-image-build|ci-image-smoke|ci-image-base|ci-shell) \
+    ci-image-config|ci-image-env|ci-image-check|ci-image-owing|ci-image-migrate|ci-image-build|ci-image-smoke|ci-image-base|ci-shell) \
         tsec="CI-image";; \
     packager-image-check|packager-image-build|packager-image-smoke) tsec="Packager-image";; \
     standard-check|standard-update|standard-files|help-check|ghost-check|hook-dispatch-check|hook-stage-check|tracked-paths-check|workflow-timeout-check|workflow-dispatch-check|close-keywords-check|self-hosted-check) \
