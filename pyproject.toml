@@ -12,6 +12,10 @@ version = "0.7.0"
 description = "The missing PEP 517 build backend for C extensions."
 readme = "README.md"
 requires-python = ">=3.8"
+license = "MIT"
+# PEP 639: the wheel carries each in .dist-info/licenses/. The vendored
+# tomli backport is MIT too, and its notice must travel with the copy.
+license-files = ["LICENSE", "src/just_buildit/_vendor/tomli/LICENSE"]
 authors = [
     { name = "Matthew T. Hunter, Ph.D." },
     { name = "Claude Code", email = "noreply@anthropic.com" },
@@ -24,7 +28,6 @@ keywords = [
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.8",
     "Programming Language :: Python :: 3.9",

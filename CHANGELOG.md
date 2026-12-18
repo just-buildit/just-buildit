@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Wheels now carry their license files (gh-135).** `[project]   license-files` (PEP 639) was never read, and even
+    `license = {file = ...}` wrote only a `License-File` line into METADATA
+    with no file behind it, so no wheel shipped a license -- not its own, and
+    not the notices of third-party code compiled into it. Every license file
+    is now copied to `.dist-info/licenses/<path>` (and RECORD, and
+    `prepare_metadata_for_build_wheel`'s dist-info), named in `License-File`
+    in METADATA and PKG-INFO, and required to be in the sdist. With neither
+    `license-files` nor `{file}`, PEP 639's default globs (`LICEN[CS]E*`,
+    `COPYING*`, `NOTICE*`, `AUTHORS*` at the root) ship;
+    `license-files = []` opts out.
+
+### Changed
+
+- **`license = "<SPDX>"` writes `License-Expression` with Metadata-Version
+    2.4** (PEP 639); `license = {text = ...}` still writes `License`. A
+    distribution with neither an expression nor a license file keeps 2.1.
+- **New refusals, all PEP 639's or PyPI's:** a `license-files` pattern that
+    matches no file or leaves the project root; `license-files` beside a
+    table-valued `license`; a `{file}` naming a missing file; a
+    `License ::` classifier beside an SPDX `license` (PyPI rejects the
+    upload). A project relying on the last should drop the classifier.
+
 ## [0.7.0] — 2026-10-03
 
 ### Fixed

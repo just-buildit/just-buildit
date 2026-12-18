@@ -9,8 +9,10 @@ Extracts:
   - project.readme                (optional -> METADATA Description
                                     + content-type)
   - project.requires-python       (optional -> METADATA Requires-Python)
-  - project.license               (optional -> METADATA License /
-                                    License-File)
+  - project.license               (optional -> METADATA
+                                    License-Expression / License)
+  - project.license-files         (optional, PEP 639 -> License-File, and
+                                    each file in .dist-info/licenses/)
   - project.authors               (optional -> METADATA Author /
                                     Author-email)
   - project.maintainers           (optional -> METADATA Maintainer /
@@ -78,13 +80,8 @@ class BuildConfig:
     keywords: list[str] = field(default_factory=list)
     urls: dict[str, str] = field(default_factory=dict)
     dependencies: list[str] = field(default_factory=list)
-    # PEP 621 author/maintainer/license/extras
-    license_expression: str | None = (
-        None  # project.license string or {text=...}
-    )
-    license_files: list[str] = field(
-        default_factory=list
-    )  # project.license {file=...}
+    # PEP 621 author/maintainer/extras; PEP 639 license
+    license: License = field(default_factory=lambda: License())
     authors: list[dict[str, str]] = field(default_factory=list)
     maintainers: list[dict[str, str]] = field(default_factory=list)
     optional_dependencies: dict[str, list[str]] = field(default_factory=dict)
@@ -111,28 +108,159 @@ def _read_readme(
     return text, content_type
 
 
-def _parse_license(
-    project: dict[str, Any],
-) -> tuple[str | None, list[str]]:
-    """Return (license_expression, license_files) from the project table.
+# PEP 639's suggested default, used only when a project names no license
+# file at all: the files a project's own license usually lives in, at its
+# root. A default that matches nothing is not an error; a pattern the author
+# wrote is.
+_DEFAULT_LICENSE_GLOBS = ("LICEN[CS]E*", "COPYING*", "NOTICE*", "AUTHORS*")
 
-    Handles three PEP 621 forms:
-    - String: ``license = "MIT"`` -> expression "MIT", no files.
-    - Dict with text: ``license = {text = "MIT"}`` -> expression "MIT",
-      no files.
-    - Dict with file: ``license = {file = "LICENSE"}`` -> no expression,
-      ["LICENSE"].
+
+@dataclass
+class License:
+    """What ``[project] license`` and ``license-files`` say, resolved.
+
+    ``expression`` is a PEP 639 SPDX expression (``license = "MIT"``),
+    written as ``License-Expression``. ``text`` is the legacy free-text form
+    (``license = {text = "..."}``), written as ``License``. ``files`` is every
+    license file the distribution carries, as ``(path, bytes)`` with ``path``
+    relative to the project root and ``/``-separated: the wheel copies each
+    to ``.dist-info/licenses/<path>``, and both METADATA and PKG-INFO name
+    each in a ``License-File`` line.
+    """
+
+    expression: str | None = None
+    text: str | None = None
+    files: list[tuple[str, bytes]] = field(default_factory=list)
+
+    @property
+    def paths(self) -> list[str]:
+        return [path for path, _ in self.files]
+
+
+def _glob_license_files(
+    project_root: Path, patterns: list[str], *, required: bool
+) -> list[str]:
+    """Expand license-file globs to sorted, unique project-relative paths.
+
+    PEP 639: patterns are relative to the project root, ``/``-separated, and
+    may not be absolute or reach outside it; "build tools MUST raise an error
+    if any individual user-specified pattern does not match at least one
+    file". ``required`` is False only for the built-in default.
+    """
+    root = project_root.resolve()
+    found: set[str] = set()
+    for pattern in patterns:
+        if not isinstance(pattern, str) or not pattern:
+            raise ValueError(
+                "[project] license-files must be a list of glob strings, "
+                f"got {pattern!r}."
+            )
+        if (
+            pattern.startswith("/")
+            or "\\" in pattern
+            or ".." in pattern.split("/")
+        ):
+            raise ValueError(
+                f"[project] license-files pattern {pattern!r} must be "
+                "relative to the project root, '/'-separated, with no "
+                "'..' (PEP 639)."
+            )
+        matched = sorted(
+            path.relative_to(root).as_posix()
+            for path in root.glob(pattern)
+            if path.is_file()
+        )
+        if required and not matched:
+            raise ValueError(
+                f"[project] license-files pattern {pattern!r} matches no "
+                f"file under {project_root}. PEP 639 requires every pattern "
+                "to match at least one file: fix the pattern or add the file."
+            )
+        found.update(matched)
+    return sorted(found)
+
+
+def _parse_license(project: dict[str, Any], project_root: Path) -> License:
+    """Resolve ``[project] license`` and ``license-files`` (PEP 621, 639).
+
+    - ``license = "MIT"``: an SPDX expression, ``License-Expression``.
+    - ``license = {text = "..."}``: legacy free text, ``License``.
+    - ``license = {file = "LICENSE"}``: legacy; that one file ships.
+    - ``license-files = ["LICENSE", "NOTICES/*"]``: every match ships.
+
+    With neither a ``{file}`` nor ``license-files``, the files PEP 639
+    suggests by default (``LICENSE*``, ``COPYING*``, ``NOTICE*``,
+    ``AUTHORS*`` at the root) ship, so a project that never said where its
+    license is still distributes it. ``license-files = []`` opts out.
+
+    PEP 639 forbids ``license-files`` beside a table-valued ``license``; that
+    is refused, as is a legacy ``{file}`` naming a file that does not exist.
     """
     raw = project.get("license")
-    if raw is None:
-        return None, []
+    patterns = project.get("license-files")
+    out = License()
+    paths: list[str] = []
+
+    if isinstance(raw, dict) and patterns is not None:
+        raise ValueError(
+            "[project] license is a table but license-files is also set; "
+            "PEP 639 allows license-files only with an SPDX license string. "
+            'Write license = "<SPDX expression>" and list every file in '
+            "license-files."
+        )
     if isinstance(raw, str):
-        return raw, []
-    if isinstance(raw, dict):
-        expr = raw.get("text") or None
-        files = [raw["file"]] if "file" in raw else []
-        return expr, files
-    return None, []
+        out.expression = raw
+    elif isinstance(raw, dict):
+        out.text = raw.get("text") or None
+        if "file" in raw:
+            path = project_root / raw["file"]
+            if not path.is_file():
+                raise ValueError(
+                    f"[project] license = {{file = {raw['file']!r}}} names "
+                    f"a file that does not exist under {project_root}."
+                )
+            paths = [Path(raw["file"]).as_posix()]
+    elif raw is not None:
+        raise ValueError(
+            "[project] license must be an SPDX string or a table, "
+            f"not {type(raw).__name__}."
+        )
+
+    if patterns is not None:
+        if not isinstance(patterns, list):
+            raise ValueError(
+                "[project] license-files must be a list of glob strings, "
+                f"not {type(patterns).__name__}."
+            )
+        paths = _glob_license_files(project_root, patterns, required=True)
+    elif not paths:
+        paths = _glob_license_files(
+            project_root, list(_DEFAULT_LICENSE_GLOBS), required=False
+        )
+
+    out.files = [(p, (project_root / p).read_bytes()) for p in paths]
+    return out
+
+
+def _refuse_license_classifiers(
+    license: License, classifiers: list[str]
+) -> None:
+    """Refuse ``License ::`` classifiers beside an SPDX expression.
+
+    PEP 639 deprecates them in favour of ``License-Expression``, and PyPI
+    rejects an upload carrying both, so this fails at build time rather than
+    at upload.
+    """
+    if not license.expression:
+        return
+    stale = [c for c in classifiers if c.startswith("License ::")]
+    if stale:
+        raise ValueError(
+            f"[project] license = {license.expression!r} is an SPDX "
+            "expression, so its classifiers may not also name a license "
+            "(PEP 639; PyPI rejects the upload). Remove: "
+            + ", ".join(repr(c) for c in stale)
+        )
 
 
 def _resolve_version(
@@ -296,7 +424,8 @@ def load(project_root: Path) -> BuildConfig:
             project_root, raw_readme
         )
 
-    license_expression, license_files = _parse_license(project)
+    license = _parse_license(project, project_root)
+    _refuse_license_classifiers(license, project.get("classifiers", []))
 
     return BuildConfig(
         name=name,
@@ -317,8 +446,7 @@ def load(project_root: Path) -> BuildConfig:
         keywords=project.get("keywords", []),
         urls=project.get("urls", {}),
         dependencies=project.get("dependencies", []),
-        license_expression=license_expression,
-        license_files=license_files,
+        license=license,
         authors=project.get("authors", []),
         maintainers=project.get("maintainers", []),
         optional_dependencies=project.get("optional-dependencies", {}),
