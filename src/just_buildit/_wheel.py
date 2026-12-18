@@ -28,6 +28,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from ._meta import License
+
 
 def _normalize_name(name: str) -> str:
     """PEP 427 wheel name normalization: lowercase, [^A-Za-z0-9]+ -> '_'."""
@@ -123,21 +125,28 @@ def _metadata_bytes(
     keywords: list[str] | None = None,
     urls: dict[str, str] | None = None,
     dependencies: list[str] | None = None,
-    license_expression: str | None = None,
-    license_files: list[str] | None = None,
+    license: License | None = None,
     authors: list[dict[str, str]] | None = None,
     maintainers: list[dict[str, str]] | None = None,
     optional_dependencies: dict[str, list[str]] | None = None,
 ) -> bytes:
+    # License-Expression and License-File are Metadata 2.4 fields (PEP
+    # 639); a distribution without either keeps 2.1, which every installer
+    # and index reads.
+    uses_639 = license is not None and bool(
+        license.expression or license.files
+    )
     lines = [
-        "Metadata-Version: 2.1",
+        f"Metadata-Version: {'2.4' if uses_639 else '2.1'}",
         f"Name: {name}",
         f"Version: {version}",
     ]
     if summary:
         lines.append(f"Summary: {summary}")
-    if license_expression:
-        lines.append(f"License: {license_expression}")
+    if license is not None and license.expression:
+        lines.append(f"License-Expression: {license.expression}")
+    if license is not None and license.text:
+        lines.append(f"License: {license.text}")
     if requires_python:
         lines.append(f"Requires-Python: {requires_python}")
     for classifier in classifiers or []:
@@ -160,8 +169,8 @@ def _metadata_bytes(
         lines.append(f"Provides-Extra: {extra}")
         for dep in extra_deps:
             lines.append(f'Requires-Dist: {dep} ; extra == "{extra}"')
-    for lf in license_files or []:
-        lines.append(f"License-File: {lf}")
+    for path in license.paths if license is not None else []:
+        lines.append(f"License-File: {path}")
     if readme_content_type:
         lines.append(f"Description-Content-Type: {readme_content_type}")
     lines.append("")  # blank line before body
@@ -201,8 +210,7 @@ def _write_dist_info(
     keywords: list[str] | None = None,
     urls: dict[str, str] | None = None,
     dependencies: list[str] | None = None,
-    license_expression: str | None = None,
-    license_files: list[str] | None = None,
+    license: License | None = None,
     authors: list[dict[str, str]] | None = None,
     maintainers: list[dict[str, str]] | None = None,
     optional_dependencies: dict[str, list[str]] | None = None,
@@ -225,8 +233,7 @@ def _write_dist_info(
             keywords=keywords,
             urls=urls,
             dependencies=dependencies,
-            license_expression=license_expression,
-            license_files=license_files,
+            license=license,
             authors=authors,
             maintainers=maintainers,
             optional_dependencies=optional_dependencies,
@@ -239,6 +246,10 @@ def _write_dist_info(
         (dist_info / "entry_points.txt").write_bytes(
             _entry_points_bytes(scripts)
         )
+    for path, data in license.files if license is not None else []:
+        target = dist_info / "licenses" / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
     return dist_info
 
 
@@ -257,8 +268,7 @@ def build_wheel(
     keywords: list[str] | None = None,
     urls: dict[str, str] | None = None,
     dependencies: list[str] | None = None,
-    license_expression: str | None = None,
-    license_files: list[str] | None = None,
+    license: License | None = None,
     authors: list[dict[str, str]] | None = None,
     maintainers: list[dict[str, str]] | None = None,
     optional_dependencies: dict[str, list[str]] | None = None,
@@ -315,14 +325,19 @@ def build_wheel(
         keywords=keywords,
         urls=urls,
         dependencies=dependencies,
-        license_expression=license_expression,
-        license_files=license_files,
+        license=license,
         authors=authors,
         maintainers=maintainers,
         optional_dependencies=optional_dependencies,
     )
     wheel_meta = _wheel_meta_bytes(py_tag, abi_tag, plat_tag, pure=pure)
     entry_points = _entry_points_bytes(scripts) if scripts else None
+    # PEP 639: each License-File named in METADATA is carried at
+    # .dist-info/licenses/<path>, its path under the project root kept.
+    licenses = [
+        (f"{dist_info}/licenses/{path}", data)
+        for path, data in (license.files if license is not None else [])
+    ]
 
     record_entries: list[tuple[str, str, int]] = []
 
@@ -335,6 +350,8 @@ def build_wheel(
     _record(f"{dist_info}/WHEEL", wheel_meta)
     if entry_points:
         _record(f"{dist_info}/entry_points.txt", entry_points)
+    for arcname, data in licenses:
+        _record(arcname, data)
 
     record_arcname = f"{dist_info}/RECORD"
     record_buf = io.StringIO()
@@ -362,6 +379,8 @@ def build_wheel(
         _write(f"{dist_info}/WHEEL", wheel_meta)
         if entry_points:
             _write(f"{dist_info}/entry_points.txt", entry_points)
+        for arcname, data in licenses:
+            _write(arcname, data)
         _write(record_arcname, record_data)
 
     print(f"just-buildit: wrote raw wheel -> {wheel_path}", flush=True)

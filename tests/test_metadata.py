@@ -4,7 +4,7 @@ integration tests verifying METADATA file content in built wheels/sdists.
 
 Covers every PEP 621 field that just-buildit maps to wheel METADATA:
   - name, version, summary, readme, requires-python
-  - license (string, {text=}, {file=})
+  - license: tests/test_gh135_license_files.py
   - authors, maintainers (name-only, email-only, name+email)
   - classifiers, keywords, urls
   - dependencies (Requires-Dist)
@@ -134,34 +134,6 @@ class TestMetadataBytesRequiresDist(unittest.TestCase):
         self.assertNotIn("Provides-Extra:", out)
 
 
-class TestMetadataBytesLicense(unittest.TestCase):
-    """License header and License-File."""
-
-    def test_license_expression(self):
-        out = _meta_str(license_expression="MIT")
-        self.assertIn("License: MIT", out)
-
-    def test_no_license_omitted(self):
-        out = _meta_str()
-        self.assertNotIn("License:", out)
-
-    def test_license_file(self):
-        out = _meta_str(license_files=["LICENSE"])
-        self.assertIn("License-File: LICENSE", out)
-
-    def test_license_file_no_expression(self):
-        out = _meta_str(license_files=["LICENSE"])
-        self.assertNotIn("License: ", out)
-
-    def test_license_expression_and_file(self):
-        out = _meta_str(
-            license_expression="MIT",
-            license_files=["LICENSE"],
-        )
-        self.assertIn("License: MIT", out)
-        self.assertIn("License-File: LICENSE", out)
-
-
 class TestMetadataBytesContacts(unittest.TestCase):
     """Author and Maintainer headers — name-only, email-only, name+email."""
 
@@ -211,32 +183,6 @@ class TestMetadataBytesContacts(unittest.TestCase):
         self.assertNotIn("Author", out)
 
 
-class TestParseLicense(unittest.TestCase):
-    """_meta._parse_license — all three PEP 621 license forms."""
-
-    def test_string_form(self):
-        expr, files = _meta._parse_license({"license": "MIT"})
-        self.assertEqual(expr, "MIT")
-        self.assertEqual(files, [])
-
-    def test_dict_text(self):
-        expr, files = _meta._parse_license({"license": {"text": "MIT"}})
-        self.assertEqual(expr, "MIT")
-        self.assertEqual(files, [])
-
-    def test_dict_file(self):
-        expr, files = _meta._parse_license(
-            {"license": {"file": "LICENSE.txt"}}
-        )
-        self.assertIsNone(expr)
-        self.assertEqual(files, ["LICENSE.txt"])
-
-    def test_absent(self):
-        expr, files = _meta._parse_license({})
-        self.assertIsNone(expr)
-        self.assertEqual(files, [])
-
-
 class TestMetaLoad(unittest.TestCase):
     """_meta.load — pyproject.toml parsing for all relevant fields."""
 
@@ -262,28 +208,6 @@ class TestMetaLoad(unittest.TestCase):
         self.assertEqual(cfg.optional_dependencies["dev"], ["pytest", "black"])
         self.assertEqual(cfg.optional_dependencies["docs"], ["sphinx"])
 
-    def test_license_string_parsed(self):
-        cfg = self._tmpload(
-            '[project]\nname="pkg"\nversion="1.0"\nlicense = "MIT"\n'
-        )
-        self.assertEqual(cfg.license_expression, "MIT")
-        self.assertEqual(cfg.license_files, [])
-
-    def test_license_dict_text_parsed(self):
-        cfg = self._tmpload(
-            '[project]\nname="pkg"\nversion="1.0"\n'
-            '[project.license]\ntext = "Apache-2.0"\n'
-        )
-        self.assertEqual(cfg.license_expression, "Apache-2.0")
-
-    def test_license_dict_file_parsed(self):
-        cfg = self._tmpload(
-            '[project]\nname="pkg"\nversion="1.0"\n'
-            '[project.license]\nfile = "LICENSE"\n'
-        )
-        self.assertIsNone(cfg.license_expression)
-        self.assertEqual(cfg.license_files, ["LICENSE"])
-
     def test_authors_parsed(self):
         cfg = self._tmpload(
             '[project]\nname="pkg"\nversion="1.0"\n'
@@ -306,8 +230,8 @@ class TestMetaLoad(unittest.TestCase):
         self.assertEqual(cfg.optional_dependencies, {})
         self.assertEqual(cfg.authors, [])
         self.assertEqual(cfg.maintainers, [])
-        self.assertIsNone(cfg.license_expression)
-        self.assertEqual(cfg.license_files, [])
+        self.assertIsNone(cfg.license.expression)
+        self.assertEqual(cfg.license.files, [])
 
 
 class TestPrepareMetadataContent(unittest.TestCase):
@@ -354,7 +278,7 @@ class TestPrepareMetadataContent(unittest.TestCase):
         meta = self._prepare(
             '[project]\nname="pkg"\nversion="1.0"\nlicense = "MIT"\n'
         )
-        self.assertIn("License: MIT", meta)
+        self.assertIn("License-Expression: MIT", meta)
 
     def test_author_in_metadata(self):
         meta = self._prepare(
@@ -421,17 +345,13 @@ class TestWheelMetadataContent(unittest.TestCase):
 
     def test_license_in_wheel(self):
         meta = self._build_pure_meta('license = "MIT"\n')
-        self.assertIn("License: MIT", meta)
+        self.assertIn("License-Expression: MIT", meta)
 
     def test_author_name_email_in_wheel(self):
         meta = self._build_pure_meta(
             '[[project.authors]]\nname="Eve"\nemail="e@example.com"\n'
         )
         self.assertIn("Author-email: Eve <e@example.com>", meta)
-
-    def test_license_file_in_wheel(self):
-        meta = self._build_pure_meta('[project.license]\nfile = "LICENSE"\n')
-        self.assertIn("License-File: LICENSE", meta)
 
 
 if __name__ == "__main__":

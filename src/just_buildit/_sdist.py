@@ -95,14 +95,28 @@ def build_sdist(
         keywords=config.keywords or None,
         urls=config.urls or None,
         dependencies=config.dependencies or None,
-        license_expression=config.license_expression,
-        license_files=config.license_files or None,
+        license=config.license,
         authors=config.authors or None,
         maintainers=config.maintainers or None,
         optional_dependencies=config.optional_dependencies or None,
     )
 
     mtime = _build_epoch()
+    files = _collect_files(project_root)
+
+    # PKG-INFO names each License-File; the sdist must carry it, or an
+    # installer building from this sdist ships a wheel without it. A license
+    # file under an excluded directory (build/, dist/, ...) is the one way
+    # that can happen, so refuse it here rather than publish the gap.
+    shipped = {f.relative_to(project_root).as_posix() for f in files}
+    missing = [p for p in config.license.paths if p not in shipped]
+    if missing:
+        raise ValueError(
+            "license file(s) "
+            + ", ".join(missing)
+            + " would not be in the sdist: they sit under a directory the "
+            "sdist excludes. Move them, or name others in license-files."
+        )
 
     with tarfile.open(sdist_path, "w:gz") as tf:
         # PKG-INFO first (convention)
@@ -111,7 +125,7 @@ def build_sdist(
         info.mtime = mtime
         tf.addfile(info, io.BytesIO(pkg_info))
 
-        for file_path in _collect_files(project_root):
+        for file_path in files:
             rel = file_path.relative_to(project_root)
             data = file_path.read_bytes()
             # as_posix: tar member names are always '/'-separated.
