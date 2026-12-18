@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-18
+
 ### Fixed
 
 - **Wheels now carry their license files (gh-135).** `[project]   license-files` (PEP 639) was never read, and even
