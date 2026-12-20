@@ -284,12 +284,15 @@ VERIFY_JOB_JQ='[.jobs[]
            or .conclusion=="timed_out")
   | select(.name|test("verify ci";"i")) | .name][0] // empty'
 VERIFY_CI="$(dirname "${BASH_SOURCE[0]}")/verify-ci.py"
+# standard.mk exports STD_PYTHON (#327): `py -3` on a Windows box whose
+# python3 is the Store stub. Split on spaces, never globbed.
+read -r -a STD_PY <<<"${STD_PYTHON:-python3}"
 
 ci_verdict() {  # <sha> <max-minutes> [min-attempt] -> sets CI_VERDICT CI_RUN_ID CI_ATTEMPT CI_URL CI_NEWER
   local out
   out=$(mktemp)
   CI_VERDICT="" CI_RUN_ID="" CI_ATTEMPT="" CI_URL="" CI_NEWER=""
-  REPO="$REPO" SHA="$1" python3 -u "$VERIFY_CI" --max-minutes "$2" \
+  REPO="$REPO" SHA="$1" "${STD_PY[@]}" -u "$VERIFY_CI" --max-minutes "$2" \
       --min-attempt "${3:-1}" --out "$out" 2>&1 | sed 's/^/    /'
   while IFS='=' read -r k v; do
     case "$k" in

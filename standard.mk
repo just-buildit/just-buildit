@@ -192,6 +192,20 @@ TEST_FAST_CMD  ?=
 CLEAN_PATHS    ?=
 CLEAN_CMD      ?=
 
+# The interpreter every vendored Python script runs under (#327). Linux and
+# macOS have `python3`; a Windows box with Python from winget may not, its
+# `python3` being the Microsoft Store alias stub, so set `STD_PYTHON = py -3`
+# (or `uv run python`), before or after the include: it is read only when a
+# recipe runs, and it may be more than one word. A path in it takes
+# forward slashes (`C:/Python314/python.exe`): a recipe that goes through
+# sh drops backslashes, so `C:\Python314\python.exe` works in some targets
+# and is "not found" in others (measured on Windows, GNU make 4.4.1, #327).
+# Only `release-watch` exports it, for the vendored shell script it runs
+# (release-watch.sh): an export to every recipe costs every adopter
+# environment space (#257). A literal `python3` anywhere else in this file
+# is refused by tests/test_std_python.py.
+STD_PYTHON     ?= python3
+
 # `lint-<tool>` dispatch. LINT_TOOLS names the tools; LINT_<tool> holds the
 # command (a `define` block for anything multi-line). The rules are stamped out
 # below, so adding a tool is one entry plus one variable, in the repo Makefile,
@@ -1555,7 +1569,7 @@ endif
 # repository, so nobody has to remember; dispatch it with `train` to
 # retire an older train by hand.
 #
-# Always on, like close-keywords-check: it needs only python3, git and gh,
+# Always on, like close-keywords-check: it needs only Python, git and gh,
 # which every repo here already has.
 #
 # Where `pyext` exists, the gate rebuilds the extension first. The train runs
@@ -1576,7 +1590,7 @@ train: ## PRS="<n> <n>..."|RECUT=<n> [PUSH=1] — land ready PRs as ONE PR, so C
 	    echo 'usage: make train PRS="<n> <n> ..." [PUSH=1]'; \
 	    echo '       make train RECUT=<train> [MOVED="<n> ..."] [PUSH=1]'; \
 	    exit 2; }
-	@python3 scripts/train.py --base '$(TRAIN_BASE)' \
+	@$(STD_PYTHON) scripts/train.py --base '$(TRAIN_BASE)' \
 	    --gate '$(TRAIN_GATE)' \
 	    $(if $(strip $(TRAIN_BRANCH)),--branch '$(TRAIN_BRANCH)') \
 	    $(if $(strip $(TRAIN_TITLE)),--title '$(TRAIN_TITLE)') \
@@ -1587,7 +1601,7 @@ train: ## PRS="<n> <n>..."|RECUT=<n> [PUSH=1] — land ready PRs as ONE PR, so C
 train-retire: ## TRAIN=<n> — delete a merged train's constituent branches still at their recorded heads
 	@test -n '$(strip $(TRAIN))' || { \
 	    echo 'usage: make train-retire TRAIN=<merged train PR>'; exit 2; }
-	@python3 scripts/train.py --retire '$(strip $(TRAIN))'
+	@$(STD_PYTHON) scripts/train.py --retire '$(strip $(TRAIN))'
 
 # ── HAS_RELEASE ──────────────────────────────────────────────────────────────
 # The release workflow, in dependency order: release-branch (bump on a branch)
@@ -1903,7 +1917,7 @@ CI_DOCS_DIRS       ?= docs/ changelog.d/
 VENDORED_FILES += scripts/ci-docs.py
 
 ci-docs: ## [BASE=<rev>] docs=/code= for a diff -- code=false when only docs changed
-	@python3 scripts/ci-docs.py --base '$(or $(BASE),HEAD^)' \
+	@$(STD_PYTHON) scripts/ci-docs.py --base '$(or $(BASE),HEAD^)' \
 	    --re '$(CI_DOCS_RE)' --exclude '$(CI_DOCS_EXCLUDE_RE)' \
 	    --dirs '$(CI_DOCS_DIRS)'
 
@@ -2086,7 +2100,7 @@ ci-changes-wiring-check: ## Verify GATES_CI_FILE gates every job on the vendored
 	     echo "      permissions: { checks: read, contents: read }"; \
 	     exit 1; \
 	 fi; \
-	 agg=$$(printf '%s\n' "$$out" | python3 scripts/ci-gate-name.py \
+	 agg=$$(printf '%s\n' "$$out" | $(STD_PYTHON) scripts/ci-gate-name.py \
 	     --check-name '$(CI_CHECK_NAME)' --file "$$ci") \
 	     || { printf '%s\n' "$$agg"; exit 1; }; \
 	 agg=$$(printf '%s\n' "$$agg" | sed -n 's/^AGG //p'); \
@@ -2254,8 +2268,13 @@ export CI_CHECK_NAME CI_WORKFLOW
 # read, checks: read) come from the step's env, and the job's own
 # timeout-minutes is the only cap on waiting for a live run.
 release-verify-ci: ## REPO= SHA= — wait while main's CI for SHA is alive, then require it green
-	@python3 scripts/verify-ci.py
+	@$(STD_PYTHON) scripts/verify-ci.py
 
+# An empty `+=` exports STD_PYTHON to this recipe alone and keeps it
+# recursive, so an adopter's setting after the include still wins; `:=`
+# would freeze the value the include saw. The trailing space it adds is
+# split away by release-watch.sh.
+release-watch: export STD_PYTHON +=
 release-watch: ## VERSION=x.y.z — watch the release workflow and verify it
 ifndef VERSION
 	@echo "usage: make release-watch VERSION=<x.y.z>"
@@ -2298,7 +2317,7 @@ CHANGELOG_BASE       ?= origin/main
 CHANGELOG_CODE_PATHS ?=
 CHANGELOG_SECTIONS   ?= breaking added changed deprecated removed fixed \
                         security docs
-CHANGELOG_PYTHON     ?= python3
+CHANGELOG_PYTHON     ?= $(STD_PYTHON)
 VENDORED_FILES       += scripts/changelog.py
 
 $(call _std_require,CHANGELOG_CODE_PATHS,HAS_CHANGELOG)
@@ -2463,7 +2482,7 @@ _std_ci_env = CI_IMAGE_BASES='$(CI_IMAGE_BASES)' \
     PACKAGER_GROUPS='$(PACKAGER_GROUPS)' \
     PACKAGER_BASE_AMD64='$(PACKAGER_IMAGE_BASE_AMD64)' \
     PACKAGER_BASE_ARM64='$(PACKAGER_IMAGE_BASE_ARM64)'
-_std_ci_image = $(_std_ci_env) python3 scripts/ci-image.py
+_std_ci_image = $(_std_ci_env) $(STD_PYTHON) scripts/ci-image.py
 
 # Offline: the pin is complete, well formed, and built from this tree's
 # image sources. So it hangs off `lint` -- a PR that edits the Dockerfile,
@@ -3612,7 +3631,7 @@ VENDORED_FILES += scripts/close-keywords.py
 lint: close-keywords-check
 
 close-keywords-check: ## A PR's commits, title and body close only the issues it declares
-	@python3 scripts/close-keywords.py --base '$(CLOSE_KEYWORDS_BASE)'
+	@$(STD_PYTHON) scripts/close-keywords.py --base '$(CLOSE_KEYWORDS_BASE)'
 
 # ── pipefail-readers: no pipe into a reader that stops early ───────────────
 #
@@ -3694,10 +3713,10 @@ VENDORED_FILES += scripts/ci-runner.py
 lint: self-hosted-check
 
 self-hosted-check: ## Verify no fork can reach a self-hosted runner
-	@python3 scripts/ci-runner.py check $(SELF_HOSTED_CHECK_DIRS)
+	@$(STD_PYTHON) scripts/ci-runner.py check $(SELF_HOSTED_CHECK_DIRS)
 
 ci-runner: ## Give each matrix leg on stdin a runs_on, self-hosted when sooner
-	@python3 scripts/ci-runner.py pick --key '$(CI_RUNNER_KEY)' \
+	@$(STD_PYTHON) scripts/ci-runner.py pick --key '$(CI_RUNNER_KEY)' \
 	    --workflow '$(CI_RUNNER_WORKFLOW)'
 
 # ── Help ─────────────────────────────────────────────────────────────────────
