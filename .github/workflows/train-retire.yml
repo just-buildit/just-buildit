@@ -1,7 +1,7 @@
 name: train-retire
 
 # VENDORED from canonical (the train section of standard.mk) -- change it
-# there, not here; standard-check fails on any difference. The logic is
+# there, not here; standard-check fails on any edit. The logic is
 # `make train-retire`, so this file holds none of it.
 #
 # A train (`make train`) closes its constituent PRs unmerged, and GitHub's

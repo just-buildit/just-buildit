@@ -1,7 +1,7 @@
 name: changes
 
 # VENDORED from canonical (HAS_RELEASE) -- change it there, not here;
-# standard-check fails on any difference. Every per-repo value comes from the
+# standard-check fails on any edit. Every per-repo value comes from the
 # Makefile (CI_CHECK_NAME through `make ci-check-name`, the classifiers
 # through `make ci-tree-tested`, `ci-changes` and `ci-docs`), so this file
 # holds no second copy of any of them.

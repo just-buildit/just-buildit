@@ -196,8 +196,10 @@ CLOSING_QUERY = (
 
 
 #: A row of the train's table: ``| `subject` | #N | `source sha` |``. The
-#: source column is absent from trains cut before it existed.
-ROW = re.compile(r"\| #(\d+) \|(?: `([0-9a-f]{40})` \|)?\s*$")
+#: source column is absent from trains cut before it existed. A sha is 40
+#: hex digits (SHA-1) or 64 (a repository in SHA-256 object format): a
+#: 40-only pattern read a SHA-256 train as "not a train" (model-tools #10).
+ROW = re.compile(r"\| #(\d+) \|(?: `([0-9a-f]{40}(?:[0-9a-f]{24})?)` \|)?\s*$")
 #: The header ``body_for`` writes above those rows, the one thing that makes
 #: a body a train's (#237): any PR's body may hold a table whose last cell
 #: is ``#N``, so a row alone says nothing. ``source`` is absent from a
@@ -548,6 +550,16 @@ def constituents(body: str) -> dict[int, str | None]:
     ... )
     >>> list(constituents(issues + "\\n" + train_t + "\\n" + issues))
     [3]
+
+    A repository in SHA-256 object format records 64-digit sources:
+
+    >>> sha256 = (
+    ...     "| commit | from | source |\\n|---|---|---|\\n"
+    ...     "| `a` | #8 | `" + "a" * 64 + "` |\\n"
+    ...     "| `b` | #9 | `" + "b" * 64 + "` |\\n"
+    ... )
+    >>> {n: h[:4] for n, h in constituents(sha256).items()}
+    {8: 'aaaa', 9: 'bbbb'}
     """
     heads: dict[int, str | None] = {}
     for n, src, _ in rows(body):
