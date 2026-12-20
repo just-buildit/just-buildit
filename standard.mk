@@ -2555,10 +2555,12 @@ ci-image-base: ## REF=<pinned base> Print where to fetch a pinned base from
 	@test -n '$(REF)' || { echo "usage: make ci-image-base REF=<base@digest>"; exit 1; }
 	@$(_std_ci_image) source '$(REF)'
 
-# Move a pin from the old single CI_IMAGE_SOURCE_HASH to the per-base ones.
-# No rebuild: refused unless the old hash still matches this tree's sources,
-# which proves the pinned images were built from exactly those bytes.
-ci-image-migrate: ## Move CI_IMAGE_PIN to per-base source hashes, no rebuild
+# Move a pin an older ci-image.py wrote -- the one CI_IMAGE_SOURCE_HASH, or
+# hashes under its older reading of bootstrap.toml (#330) -- to this one's.
+# No rebuild: refused unless each hash still matches this tree's sources
+# under the reading that wrote it, which proves the pinned images were
+# built from exactly those bytes.
+ci-image-migrate: ## Rewrite CI_IMAGE_PIN's hashes for this script, no rebuild
 	@$(_std_ci_image) migrate --out '$(CI_IMAGE_PIN)'
 
 # Run INSIDE an image (IMAGE=<ref>), as CI_IMAGE_USER, on this checkout.
