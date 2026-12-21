@@ -395,10 +395,10 @@ format: ## Auto-fix formatting with every configured formatter
 	@for t in $(FORMAT_TOOLS); do $(MAKE) -s lint-$$t || exit 1; done
 
 # System packages, from bootstrap.toml. A repo that declares none still gets a
-# working target — `jbx install-deps` is a no-op there.
+# working target — `jrx install-deps` is a no-op there.
 #
 # INSTALL_DEPS_CMD exists for the repo that OWNS the script this target
-# fetches. just-bashit runs `bash src/just_bashit/install-deps.sh` in CI and
+# fetches. just-runit runs `bash src/just_runit/install-deps.sh` in CI and
 # the published copy from `make install-deps`, so one step had two execution
 # homes and the source under development was never the thing exercised
 # locally. Overriding the command is the fix; a private copy of this target
@@ -408,10 +408,16 @@ format: ## Auto-fix formatting with every configured formatter
 # A canned recipe rather than a one-liner, like RELEASE_WATCH_CMD: joining the
 # two commands with `;` would put them in one shell and silence the second,
 # changing what every repo sees for no reason.
+#
+# `jrx` is the runner's name and `jbx` its deprecated one. A box set up before
+# the rename has only `jbx`, which runs the same install-deps, so it is used
+# as it is rather than replaced.
 define _STD_INSTALL_DEPS_CMD
-@command -v jbx >/dev/null 2>&1 \
+@command -v jrx >/dev/null 2>&1 || command -v jbx >/dev/null 2>&1 \
     || curl -sSL https://just-buildit.github.io/get-jb.sh | bash
-PATH="$$HOME/.local/bin:$$PATH" jbx install-deps
+PATH="$$HOME/.local/bin:$$PATH"; export PATH; \
+    if command -v jrx >/dev/null 2>&1; then jrx install-deps; \
+    else jbx install-deps; fi
 endef
 
 INSTALL_DEPS_CMD ?= $(_STD_INSTALL_DEPS_CMD)
@@ -2417,7 +2423,7 @@ endif
 # ── CI toolchain image (HAS_CI_IMAGE) ────────────────────────────────────────
 # The Linux CI jobs run in one image per base, built from the vendored
 # docker/ci.Dockerfile and pinned by digest in CI_IMAGE_PIN, with every input
-# it was built from (apt snapshot, base digests, the just-bashit installer
+# it was built from (apt snapshot, base digests, the just-runit installer
 # release) pinned beside it -- so a rebuild reproduces it, and the toolchain a
 # PR is tested with moves only when a commit says so. The vendored
 # .github/workflows/ci-image.yml refreshes the inputs weekly and repins only
@@ -2555,10 +2561,12 @@ ci-image-base: ## REF=<pinned base> Print where to fetch a pinned base from
 	@test -n '$(REF)' || { echo "usage: make ci-image-base REF=<base@digest>"; exit 1; }
 	@$(_std_ci_image) source '$(REF)'
 
-# Move a pin from the old single CI_IMAGE_SOURCE_HASH to the per-base ones.
-# No rebuild: refused unless the old hash still matches this tree's sources,
-# which proves the pinned images were built from exactly those bytes.
-ci-image-migrate: ## Move CI_IMAGE_PIN to per-base source hashes, no rebuild
+# Move a pin an older ci-image.py wrote -- the one CI_IMAGE_SOURCE_HASH, or
+# hashes under its older reading of bootstrap.toml (#330) -- to this one's.
+# No rebuild: refused unless each hash still matches this tree's sources
+# under the reading that wrote it, which proves the pinned images were
+# built from exactly those bytes.
+ci-image-migrate: ## Rewrite CI_IMAGE_PIN's hashes for this script, no rebuild
 	@$(_std_ci_image) migrate --out '$(CI_IMAGE_PIN)'
 
 # Run INSIDE an image (IMAGE=<ref>), as CI_IMAGE_USER, on this checkout.

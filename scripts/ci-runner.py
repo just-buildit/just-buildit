@@ -198,7 +198,7 @@ class Pool(NamedTuple):
 
 
 #: The org's self-hosted pools. macOS: a Mac running each job in a
-#: throwaway Tart VM (just-bashit's ``jb-runner-host``). ``macos-13`` and
+#: throwaway Tart VM (just-runit's ``jb-runner-host``). ``macos-13`` and
 #: the ``-intel`` / ``-large`` images are x64, so they stay hosted.
 #:
 #: Measured in just-makeit's CI, 2026-11-26 to 29, 223 runs
