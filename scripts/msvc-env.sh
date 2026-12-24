@@ -15,7 +15,8 @@
 # The whole job is ~30 lines of shell, so it lives here, vendored, rather
 # than as a third-party pin in seven places.
 #
-# How: `vswhere` finds the newest Visual Studio with the C++ x64/x86 tools,
+# How: `vswhere` finds the newest Visual Studio with the C++ tools for the
+# target (the ARM64 component for an arm64 target, the x86/x64 one otherwise),
 # `vcvarsall.bat <arch>` sets the environment inside cmd.exe, and every
 # variable it added or changed -- compared with the same cmd.exe's `set`
 # before the call -- is appended to $GITHUB_ENV, which the runner applies to
@@ -36,10 +37,18 @@ command -v cmd.exe >/dev/null || die "no cmd.exe -- this runs on Windows"
 pf86=$(printenv 'ProgramFiles(x86)' || true)
 vswhere="$pf86/Microsoft Visual Studio/Installer/vswhere.exe"
 [ -f "$vswhere" ] || die "no vswhere at $vswhere"
-vs=$("$vswhere" -latest -products '*' \
-         -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 \
+# The target is what follows the last `_` (x64_arm64 builds FOR arm64).
+# vcvarsall matches case-insensitively and reports the arch in lower case.
+want=$(printf '%s' "${arch##*_}" | tr '[:upper:]' '[:lower:]')
+# The ARM64 tools are a component of their own: a Visual Studio can have
+# either one without the other.
+case $want in
+    arm64) tools=Microsoft.VisualStudio.Component.VC.Tools.ARM64 ;;
+    *) tools=Microsoft.VisualStudio.Component.VC.Tools.x86.x64 ;;
+esac
+vs=$("$vswhere" -latest -products '*' -requires "$tools" \
          -property installationPath | tr -d '\r')
-[ -n "$vs" ] || die "no Visual Studio with the C++ tools"
+[ -n "$vs" ] || die "no Visual Studio with the C++ tools for $arch ($tools)"
 vcvars="$vs\\VC\\Auxiliary\\Build\\vcvarsall.bat"
 
 tmp=$(mktemp -d)
@@ -60,8 +69,6 @@ run "$tmp/after.bat" | sort >"$tmp/after" \
     || die "vcvarsall.bat $arch failed"
 
 got=$(sed -n 's/^VSCMD_ARG_TGT_ARCH=//p' "$tmp/after")
-# vcvarsall matches case-insensitively and reports the arch in lower case.
-want=$(printf '%s' "${arch##*_}" | tr '[:upper:]' '[:lower:]')
 # vcvarsall accepts amd64 as an alias and reports it back as x64.
 [ "$want" != amd64 ] || want=x64
 [ "$got" = "$want" ] \
