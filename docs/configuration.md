@@ -2,7 +2,11 @@
 
 ## Full reference
 
+Every setting on this page goes in the `pyproject.toml` at the root of your
+project:
+
 ```toml
+# pyproject.toml
 [tool.just-buildit]
 command       = "make"        # optional — omit for zero-config src/{package}/ build
 pure          = true          # optional — pure-Python: copy src/{package}/ verbatim, compile nothing
