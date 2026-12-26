@@ -8,7 +8,7 @@ pyext: clean
 	meson setup _build -Dbuildtype=release \
 	    -Dpython_path="$(PYTHON)"
 	meson compile -C _build
-	"$(PYTHON)" -c "import glob, shutil; shutil.copy(glob.glob('_build/*$(JUST_BUILDIT_EXT_SUFFIX)')[0], '$(JUST_BUILDIT_OUTPUT_DIR)')"
+	"$(PYTHON)" -c "import glob, os, shutil; shutil.copy(glob.glob('_build/*$(JUST_BUILDIT_EXT_SUFFIX)')[0], os.environ['JUST_BUILDIT_OUTPUT_DIR'])"
 
 clean:
 	"$(PYTHON)" -c "import shutil; shutil.rmtree('_build', ignore_errors=True)"
