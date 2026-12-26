@@ -358,7 +358,7 @@ An explicit Makefile build with clang-cl against native CPython (the MSVC
 ABI). The key difference from Linux: `JUST_BUILDIT_LIBS` is non-empty on
 Windows — it is the path to `python3X.lib` — and, being an input file, goes
 **after** the sources. `JUST_BUILDIT_LDFLAGS` is `-LD`, MSVC's spelling of
-"build a DLL", so the compiler line uses MSVC's `-Fe:` and `-Fo` too. On
+"build a DLL", and `-o` names the output as elsewhere. On
 Linux and macOS `JUST_BUILDIT_LIBS` is empty and the rule is a no-op either
 way.
 

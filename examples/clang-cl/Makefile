@@ -11,17 +11,16 @@ TARGET := $(JUST_BUILDIT_OUTPUT_DIR)/add$(JUST_BUILDIT_EXT_SUFFIX)
 
 all: $(TARGET)
 
-# clang-cl takes MSVC's flags: -LD builds a DLL (JUST_BUILDIT_LDFLAGS), -Fe:
-# names the output and -Fo the object's folder. Write them with "-": Git's sh
-# would read "/LD" as a path. JUST_BUILDIT_LIBS is the path to python3X.lib,
-# an ordinary input file, so it goes after the sources. just-buildit removes
-# the .obj, .lib and .exp files from the output before packaging.
+# clang-cl takes MSVC's flags, and -o. -LD builds a DLL (JUST_BUILDIT_LDFLAGS)
+# and -O2 optimizes. Write flags with "-": Git's sh would read "/LD" as a path,
+# and rewrites -Fe: and -Fo when a full path follows. JUST_BUILDIT_LIBS is the
+# path to python3X.lib, an ordinary input file, so it goes after the sources.
+# just-buildit removes the .lib and .exp files that -LD adds to the output.
 $(TARGET):
-	$(CC) $(JUST_BUILDIT_LDFLAGS) \
+	$(CC) $(JUST_BUILDIT_LDFLAGS) -O2 \
 		-I"$(JUST_BUILDIT_INCLUDE_DIR)" \
 		src/add/add.c \
-		-Fo$(JUST_BUILDIT_OUTPUT_DIR)/ \
-		-Fe:$(TARGET) \
+		-o $(TARGET) \
 		$(JUST_BUILDIT_LIBS)
 
 clean:
