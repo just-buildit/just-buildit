@@ -122,12 +122,37 @@ def _with_msvc(env: dict[str, str]) -> dict[str, str]:
     """Return `env` with Visual Studio's developer environment on Windows.
 
     Unchanged elsewhere, and where no Visual Studio is installed: a command
-    may bring its own compiler, and the zero-config build says what is
-    missing when it finds no clang-cl.
+    may bring its own compiler. A build that then fails says what is missing
+    (`_no_compiler_hint`).
     """
     if platform.system() != "Windows":
         return env
     return {**env, **(msvc.environment(sysconfig.get_platform(), env) or {})}
+
+
+def _no_compiler_hint(env: dict[str, str]) -> str:
+    """Return how to install a compiler, when `env` has none on Windows.
+
+    For the end of a failed command's message: make and cmake each say in
+    their own words that they found no compiler, and neither says what to do.
+    """
+    if platform.system() != "Windows" or os.environ.get("CC"):
+        return ""
+    if shutil.which("clang-cl", path=env.get("PATH")):
+        return ""
+    return "\n\n" + msvc.missing(sysconfig.get_platform())
+
+
+def _join(args: list[str]) -> str:
+    """Join arguments into the one string a build command reads.
+
+    With double quotes on Windows, where a path may hold a space ("Program
+    Files"): cmd.exe, sh and shlex all read those, and cmd.exe does not read
+    the single quotes that `shlex.join` writes.
+    """
+    if platform.system() == "Windows":
+        return subprocess.list2cmdline(args)
+    return shlex.join(args)
 
 
 def _drop_windows_byproducts(output_dir: Path, ext_suffix: str) -> None:
@@ -369,20 +394,24 @@ def run_build(
     else:
         # Explicit command: populate JUST_BUILDIT_LIBS now that we know C
         # is involved.
-        env["JUST_BUILDIT_LIBS"] = shlex.join(_python_link_flags())
+        env["JUST_BUILDIT_LIBS"] = _join(_python_link_flags())
         print(f"just-buildit: running build command: {command}", flush=True)
         _print_env(env, ext_suffix)
 
         env = _with_msvc(env)
-        result = subprocess.run(
-            _on_path(shlex.split(command), env),
-            cwd=str(project_root),
-            env=env,
-        )
+        cmd = _on_path(shlex.split(command), env)
+        try:
+            result = subprocess.run(cmd, cwd=str(project_root), env=env)
+        except FileNotFoundError as e:
+            raise RuntimeError(
+                f"Could not start the build command:\n  {command}\n\n"
+                f"'{shlex.split(command)[0]}' was not found. Install it, or "
+                "change `command` in [tool.just-buildit]."
+            ) from e
         if result.returncode != 0:
             raise RuntimeError(
                 f"Build command failed with exit code "
-                f"{result.returncode}:\n  {command}"
+                f"{result.returncode}:\n  {command}{_no_compiler_hint(env)}"
             )
 
     _drop_windows_byproducts(output_dir, ext_suffix)
@@ -423,6 +452,19 @@ def run_repair(
                 flush=True,
             )
             return wheel_path
+
+    program = shlex.split(repair_command)[0]
+    if not shutil.which(program):
+        how = "Install uv, which provides it:\n  pip install uv\n\n"
+        raise RuntimeError(
+            f"The wheel was built, but '{program}', which repairs it for "
+            "other machines, was not found on PATH.\n\n"
+            + (how if program == "uvx" else "")
+            + "Or, for a wheel that only this machine uses, turn repair off "
+            "in pyproject.toml:\n"
+            "  [tool.just-buildit]\n"
+            "  repair = false"
+        )
 
     # On Linux, auditwheel requires patchelf — check early for a clear error.
     if (

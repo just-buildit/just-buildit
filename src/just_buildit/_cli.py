@@ -161,7 +161,7 @@ def _inspect() -> None:
     else:
         pure = False  # can't determine without running the build
         ldflags = " ".join(_build._ldflags())
-        libs = shlex.join(_build._python_link_flags())
+        libs = _build._join(_build._python_link_flags())
         print("  build mode:      custom command")
         print(f"  command:         {config.command}")
         print("  env vars:")

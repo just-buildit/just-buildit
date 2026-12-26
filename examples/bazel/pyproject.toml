@@ -1,5 +1,5 @@
 [build-system]
-requires = ["just-buildit"]
+requires = ["just-buildit>=0.9.0"]
 build-backend = "just_buildit"
 
 [project]

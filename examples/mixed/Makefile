@@ -8,7 +8,7 @@ all: $(EXT)
 $(EXT):
 	mkdir -p $(JUST_BUILDIT_OUTPUT_DIR)/calc
 	$(JUST_BUILDIT_CC) $(JUST_BUILDIT_LDFLAGS) \
-		-I$(JUST_BUILDIT_INCLUDE_DIR) \
+		-I"$(JUST_BUILDIT_INCLUDE_DIR)" \
 		src/calc/_core.c \
 		-o $(EXT) \
 		$(JUST_BUILDIT_LIBS)

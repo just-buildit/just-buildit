@@ -52,6 +52,14 @@ class TestEnvironment(unittest.TestCase):
                     found, {"VSCMD_ARG_TGT_ARCH": arch, "PATH": "C:\\vs"}
                 )
 
+    def test_vcvarsall_gets_the_callers_variables(self):
+        """It prints every variable it has, so with this process's own a
+        build inside another would write into the outer one's folder."""
+        out = _done(_set_output(VSCMD_ARG_TGT_ARCH="x64"))
+        env = {"JUST_BUILDIT_OUTPUT_DIR": "inner"}
+        _, _, run = self._load("win-amd64", env, out)
+        self.assertEqual(run.call_args[1]["env"], env)
+
     def test_a_loaded_environment_is_left_alone(self):
         env = {"VSCMD_ARG_TGT_ARCH": "ARM64"}
         found, find, _ = self._load("win-arm64", env)
@@ -115,6 +123,38 @@ class TestBuildOnWindows(unittest.TestCase):
             RuntimeError, "winget install .*VC.Tools.ARM64"
         ):
             _build._run_default(["clang-cl"], Path(), {})
+
+    def _failing_command(self, which):
+        with self._windows(), mock.patch.dict(
+            _build.os.environ
+        ), mock.patch.object(
+            _build.shutil, "which", return_value=which
+        ), mock.patch.object(
+            _build.sysconfig, "get_platform", return_value="win-amd64"
+        ):
+            _build.os.environ.pop("CC", None)
+            return _build._no_compiler_hint({"PATH": "x"})
+
+    def test_a_failed_command_with_no_compiler_says_how_to_get_one(self):
+        self.assertIn("winget install", self._failing_command(None))
+        self.assertEqual(self._failing_command("clang-cl.exe"), "")
+
+    def test_a_missing_build_tool_is_named(self):
+        with tempfile.TemporaryDirectory() as d, self.assertRaisesRegex(
+            RuntimeError, "'no-such-tool' was not found"
+        ):
+            _build.run_build(
+                name="x",
+                package="x",
+                command="no-such-tool --all",
+                output_dir=Path(d, "out"),
+                project_root=Path(d),
+            )
+
+    def test_a_path_with_a_space_is_in_double_quotes(self):
+        lib = "C:/Program Files/Python312/libs/python312.lib"
+        with self._windows():
+            self.assertEqual(_build._join([lib]), f'"{lib}"')
 
     def test_other_systems_are_left_alone(self):
         env = {"PATH": "/bin"}

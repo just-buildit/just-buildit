@@ -11,6 +11,14 @@
 
 ### Fixed
 
+- **A build started inside another one, on Windows, uses its own folder.** In
+    0.9.0 it got the outer build's `JUST_BUILDIT_OUTPUT_DIR` and `_NAME`.
+- **Errors that say what to do:** no `uvx` for the wheel repair, a build command
+    that is not installed, and, on Windows, a build command that failed on a
+    machine with no compiler.
+- **A Python in a folder with a space**, such as `C:\Program Files`, works with
+    the Makefile and Bazel examples. `JUST_BUILDIT_LIBS` is in double quotes
+    there, which cmd.exe reads too.
 - **The `bazel` example builds on Windows** (gh-75), x64 and ARM64, without
     bash.
 

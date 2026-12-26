@@ -16,14 +16,15 @@ The system cannot find the file specified
 ```
 
 just-buildit now finds Visual Studio and sets up its compiler, clang-cl, by
-itself. PowerShell, Command Prompt or an editor's terminal all work. There is
-nothing to turn on:
+itself. PowerShell, Command Prompt or an editor's terminal all work:
 
 ```powershell
+pip install uv
 pip install .
 ```
 
-If there is no compiler, the error prints the command that installs one.
+uv is needed once. It runs the tool that makes your wheel work on other
+machines. If uv or the compiler is missing, the error says how to install it.
 
 ______________________________________________________________________
 
@@ -41,7 +42,8 @@ ______________________________________________________________________
 
 A build command now also gets `JUST_BUILDIT_CC`, the compiler to use: `cc` on
 Linux and macOS, `clang-cl` on Windows, or your own `$CC`. This whole Makefile
-builds on all three:
+builds on all three. Windows has no `make` of its own;
+`winget install ezwinports.make` adds it.
 
 ```makefile
 --8<-- "examples/makefile/Makefile"
@@ -51,7 +53,7 @@ ______________________________________________________________________
 
 ## Examples you can run anywhere
 
-Every example installs with the same command on Linux, macOS and Windows:
+The same commands work on Linux, macOS and Windows, with a C compiler:
 
 ```sh
 git clone https://github.com/just-buildit/just-buildit
@@ -62,9 +64,9 @@ python -c "import add; print(add.add(1, 2))"
 
 `cmake`, `meson`, `mixed` and `nested` no longer need `make`. If you prefer it,
 each still has its Makefile, and changing one line in `pyproject.toml` switches
-to it. The Bazel example now builds on Windows as well.
+to it. If you use Bazel, that example now builds on Windows as well.
 
-All of them are built on every change, on x64 and ARM64 Windows, in a window
+They are built on every change, on x64 and ARM64 Windows, in a window
 where nothing was set up first. See the [examples](../examples.md).
 
 ______________________________________________________________________

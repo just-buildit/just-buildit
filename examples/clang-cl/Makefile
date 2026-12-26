@@ -21,7 +21,7 @@ all: $(TARGET)
 $(TARGET):
 	mkdir -p $(OBJDIR)
 	$(CC) $(JUST_BUILDIT_LDFLAGS) \
-		-I$(JUST_BUILDIT_INCLUDE_DIR) \
+		-I"$(JUST_BUILDIT_INCLUDE_DIR)" \
 		src/add/add.c \
 		/Fo$(OBJDIR)/ \
 		/Fe:$(TARGET) \

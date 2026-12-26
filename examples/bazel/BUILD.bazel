@@ -4,7 +4,7 @@ genrule(
     outs = ["greeter.so"],
     cmd = """
         $$JUST_BUILDIT_CC $$JUST_BUILDIT_LDFLAGS \
-            -I$$JUST_BUILDIT_INCLUDE_DIR \
+            -I\"$$JUST_BUILDIT_INCLUDE_DIR\" \
             $(location src/greeter.c) \
             -o $@ \
             $$JUST_BUILDIT_LIBS
