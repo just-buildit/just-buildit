@@ -75,6 +75,29 @@ class TestRepairPins(unittest.TestCase):
             if platform.system() == "Linux":
                 self.assertIn("manylinux", wheel)
 
+    def test_uvx_beside_this_python_is_found(self):
+        """pip puts it there, and that folder is often not on PATH."""
+        scripts = _build.sysconfig.get_path("scripts")
+
+        def which(name, path=None):
+            return "/venv/bin/uvx" if path == scripts else None
+
+        with mock.patch.object(
+            _build.shutil, "which", side_effect=which
+        ), mock.patch.object(
+            _build.platform, "system", return_value="Darwin"
+        ), mock.patch.object(
+            _build.subprocess, "run"
+        ) as run, tempfile.TemporaryDirectory() as d:
+            run.return_value.returncode = 1
+            with self.assertRaisesRegex(RuntimeError, "repair failed"):
+                _build.run_repair(
+                    wheel_path=Path("x.whl"),
+                    wheel_dir=Path(d),
+                    repair_command=None,
+                )
+        self.assertEqual(run.call_args[0][0][0], "/venv/bin/uvx")
+
     def test_no_uvx_says_what_to_do(self):
         with mock.patch.object(
             _build.shutil, "which", return_value=None

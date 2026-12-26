@@ -95,8 +95,9 @@ compiler, flags and file name.
 
 **Requires:** a C compiler and `make`. Linux and macOS have `make` with the
 compiler; on Windows, run
-`winget install ezwinports.make`. A Makefile that also uses `cp` or `mkdir -p`,
-as some below do, needs those on `PATH` too; Git for Windows has them.
+`winget install ezwinports.make`. The examples need nothing else. If your own
+Makefile uses `cp` or `mkdir -p`, it needs those on `PATH` too; Git for Windows
+has them.
 
 [Browse `examples/makefile/`](https://github.com/just-buildit/just-buildit/tree/main/examples/makefile)
 
@@ -340,8 +341,8 @@ It shows how to write your own Makefile for clang-cl.
 An explicit Makefile build with clang-cl against native CPython (the MSVC
 ABI). The key difference from Linux: `JUST_BUILDIT_LIBS` is non-empty on
 Windows — it is the path to `python3X.lib` — and, being an input file, goes
-**after** the sources. `JUST_BUILDIT_LDFLAGS` is `/LD`, MSVC's spelling of
-"build a DLL", so the compiler line uses MSVC's `/Fe:` and `/Fo` too. On
+**after** the sources. `JUST_BUILDIT_LDFLAGS` is `-LD`, MSVC's spelling of
+"build a DLL", so the compiler line uses MSVC's `-Fe:` and `-Fo` too. On
 Linux and macOS `JUST_BUILDIT_LIBS` is empty and the rule is a no-op either
 way.
 

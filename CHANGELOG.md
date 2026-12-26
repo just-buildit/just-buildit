@@ -9,6 +9,9 @@
 
 ### Changed
 
+- **`JUST_BUILDIT_LDFLAGS` on Windows is `-LD`**, the same flag as `/LD`. Git's
+    `sh` read `/LD` as a path when a Makefile line had a quote in it.
+
 - **Wheel repair runs exact versions of its tool** (gh-83): auditwheel 6.8.2,
     delocate 0.13.0, delvewheel 1.13.4, on Python 3.10 or newer. It ran whatever
     was newest, so a project's wheel could change with no commit anywhere. Name
@@ -21,6 +24,16 @@
 - **Errors that say what to do:** no `uvx` for the wheel repair, a build command
     that is not installed, and, on Windows, a build command that failed on a
     machine with no compiler.
+- **`python` in a build command is the Python that is building.** The `meson`,
+    `mixed` and `nested` examples failed where no `python` is on PATH.
+- **`make` never runs a `make.bat` in your project folder** on Windows; only PATH
+    is searched.
+- **A compiler you choose with `$CC` is not blocked** when Visual Studio's
+    environment cannot be loaded for a build command. You get a warning.
+- **`uvx` is found beside the Python that is building**, also when that folder is
+    not on PATH.
+- **The make-driven examples need no `cp` or `mkdir`**, so they work on Windows
+    with only `make` installed.
 - **A Python in a folder with a space**, such as `C:\Program Files`, works with
     the Makefile and Bazel examples. `JUST_BUILDIT_LIBS` is in double quotes
     there, which cmd.exe reads too.

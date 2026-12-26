@@ -89,6 +89,9 @@ def environment(
     architecture, None when no Visual Studio has the tools. Raises
     RuntimeError when `env` is set up for another architecture, because the
     build would succeed and the import would fail.
+
+    `env` is a complete environment, such as a copy of os.environ: Visual
+    Studio's own script runs with it.
     """
     arch = arch_of(platform_tag)
     loaded = env.get("VSCMD_ARG_TGT_ARCH", "").lower()

@@ -406,7 +406,7 @@ class TestBuildEnv(unittest.TestCase):
             self.assertNotIn("-fPIC", flags)
         elif system == "Windows":
             # clang-cl: MSVC's spelling, not gcc's
-            self.assertEqual(flags, ["/LD"])
+            self.assertEqual(flags, ["-LD"])
         else:
             self.assertIn("-shared", flags)
             self.assertIn("-fPIC", flags)
@@ -414,13 +414,14 @@ class TestBuildEnv(unittest.TestCase):
 
     def test_ldflags_windows_is_clang_cl_spelling(self):
         """Simulated, so it runs on every OS: Windows builds with clang-cl,
-        whose flag for a DLL is /LD -- gcc's -shared is not understood."""
+        whose flag for a DLL is -LD -- gcc's -shared is not understood, and
+        Git's sh would read /LD as a path."""
         from unittest import mock
 
         with mock.patch.object(
             self._build.platform, "system", return_value="Windows"
         ):
-            self.assertEqual(self._build._ldflags(), ["/LD"])
+            self.assertEqual(self._build._ldflags(), ["-LD"])
             self.assertEqual(
                 self._build._cc(), os.environ.get("CC", "clang-cl")
             )

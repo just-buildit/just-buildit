@@ -6,6 +6,7 @@ nothing is set up.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -107,12 +108,45 @@ class TestBuildOnWindows(unittest.TestCase):
         )
 
     def test_the_program_is_looked_up_on_the_loaded_path(self):
+        with self._windows(), tempfile.TemporaryDirectory() as d:
+            exe = Path(d, "clang-cl.exe")
+            exe.touch()
+            for name in ("clang-cl", "clang-cl.exe"):
+                cmd = _build._on_path([name, "-LD"], {"PATH": f"x;{d}"})
+                self.assertEqual(cmd, [str(exe), "-LD"])
+
+    def test_a_make_bat_in_the_project_is_not_make(self):
+        orig = os.getcwd()
+        with self._windows(), tempfile.TemporaryDirectory() as d:
+            Path(d, "make.bat").touch()
+            os.chdir(d)
+            try:
+                cmd = _build._on_path(["make"], {"PATH": "x;"})
+            finally:
+                os.chdir(orig)
+        self.assertEqual(cmd, ["make"])
+
+    def test_python_is_the_one_that_builds(self):
+        for name in ("python", "python3"):
+            self.assertEqual(
+                _build._on_path([name, "b.py"], {"PATH": ""}),
+                [sys.executable, "b.py"],
+            )
+
+    def test_a_chosen_compiler_is_not_blocked(self):
+        env = {"VSCMD_ARG_TGT_ARCH": "x86", "PATH": "x"}
         with self._windows(), mock.patch.object(
-            _build.shutil, "which", return_value="C:/vs/clang-cl.exe"
-        ) as which:
-            cmd = _build._on_path(["clang-cl", "/LD"], {"PATH": "C:/vs"})
-        which.assert_called_once_with("clang-cl", path="C:/vs")
-        self.assertEqual(cmd, ["C:/vs/clang-cl.exe", "/LD"])
+            _build.sysconfig, "get_platform", return_value="win-amd64"
+        ):
+            self.assertIs(_build._with_msvc(env, required=False), env)
+            with self.assertRaisesRegex(RuntimeError, "builds for x86"):
+                _build._with_msvc(env)
+
+    def test_cc_has_forward_slashes(self):
+        with self._windows(), mock.patch.dict(
+            _build.os.environ, {"CC": "C:\\llvm\\clang-cl.exe"}
+        ):
+            self.assertEqual(_build._cc(), "C:/llvm/clang-cl.exe")
 
     def test_no_compiler_says_what_to_install(self):
         with self._windows(), mock.patch.object(
@@ -124,20 +158,20 @@ class TestBuildOnWindows(unittest.TestCase):
         ):
             _build._run_default(["clang-cl"], Path(), {})
 
-    def _failing_command(self, which):
+    def test_a_failed_command_with_no_compiler_says_how_to_get_one(self):
+        loaded = {"VSCMD_ARG_TGT_ARCH": "x64"}
         with self._windows(), mock.patch.dict(
             _build.os.environ
         ), mock.patch.object(
-            _build.shutil, "which", return_value=which
-        ), mock.patch.object(
             _build.sysconfig, "get_platform", return_value="win-amd64"
-        ):
+        ), tempfile.TemporaryDirectory() as d:
             _build.os.environ.pop("CC", None)
-            return _build._no_compiler_hint({"PATH": "x"})
-
-    def test_a_failed_command_with_no_compiler_says_how_to_get_one(self):
-        self.assertIn("winget install", self._failing_command(None))
-        self.assertEqual(self._failing_command("clang-cl.exe"), "")
+            Path(d, "clang-cl.exe").touch()
+            hint = _build._no_compiler_hint
+            self.assertIn("winget install", hint({"PATH": "x", **loaded}))
+            # clang-cl alone has no headers or libraries.
+            self.assertIn("winget install", hint({"PATH": d}))
+            self.assertEqual(hint({"PATH": d, **loaded}), "")
 
     def test_the_hint_ends_the_error_of_a_failed_command(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(

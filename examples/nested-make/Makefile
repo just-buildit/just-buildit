@@ -1,28 +1,23 @@
 # The same build as examples/nested, driven by make.
-OUT := $(JUST_BUILDIT_OUTPUT_DIR)
+OUT := $(JUST_BUILDIT_OUTPUT_DIR)/imagelib
 EXT := $(JUST_BUILDIT_EXT_SUFFIX)
 CC_EXT = $(JUST_BUILDIT_CC) $(JUST_BUILDIT_LDFLAGS) -I"$(JUST_BUILDIT_INCLUDE_DIR)" $< -o $@ $(JUST_BUILDIT_LIBS)
 
 EXTS := \
-	$(OUT)/imagelib/filters/_blur$(EXT) \
-	$(OUT)/imagelib/codec/_encode$(EXT)
+	$(OUT)/filters/_blur$(EXT) \
+	$(OUT)/codec/_encode$(EXT)
 
-PY := $(wildcard src/imagelib/*.py src/imagelib/*/*.py)
+all: $(EXTS)
 
-all: $(EXTS) $(PY:src/%=$(OUT)/%)
-
-$(OUT)/%.py: src/%.py
-	mkdir -p $(@D)
-	cp $< $@
-
-$(OUT)/imagelib/filters/_blur$(EXT): src/imagelib/filters/_blur.c | $(OUT)/imagelib/filters
+$(OUT)/filters/_blur$(EXT): src/imagelib/filters/_blur.c | $(OUT)
 	$(CC_EXT)
 
-$(OUT)/imagelib/codec/_encode$(EXT): src/imagelib/codec/_encode.c | $(OUT)/imagelib/codec
+$(OUT)/codec/_encode$(EXT): src/imagelib/codec/_encode.c | $(OUT)
 	$(CC_EXT)
 
-$(OUT)/imagelib/filters $(OUT)/imagelib/codec:
-	mkdir -p $@
+# Copied with Python, so this needs nothing but make: Windows has no cp.
+$(OUT):
+	"$(JUST_BUILDIT_PYTHON)" -c "import shutil as s; s.copytree('src/imagelib', '$(OUT)', ignore=s.ignore_patterns('*.c'), dirs_exist_ok=True)"
 
 clean:
 	rm -f src/imagelib/filters/_blur*.so src/imagelib/filters/_blur*.pyd
