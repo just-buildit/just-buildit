@@ -19,8 +19,10 @@
     installed, the error names the command that installs one.
 - **A window set up for another architecture is refused** before the build. It
     used to build an extension that Python then could not load.
-- **Only the `makefile` and `clang-cl` examples need `make`,** and `cmake`, `meson`,
-    `mixed` and `nested` build on Windows with the same command as elsewhere.
+- **`pip install` of the `cmake`, `meson`, `mixed` and `nested` examples works on
+    Windows**, with the same command as elsewhere and no `make`. Each still has
+    its Makefile, which now builds on Windows too: change one line in
+    `pyproject.toml` to use it.
 
 ## [0.8.0] — 2026-12-18
 

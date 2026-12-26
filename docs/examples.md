@@ -130,7 +130,9 @@ You already write Makefiles? Keep yours: just-buildit runs it and hands it the
 compiler, flags and file name.
 
 **Requires:** a C compiler and `make`. Linux and macOS have `make` with the
-compiler; on Windows, run `winget install ezwinports.make`.
+compiler; on Windows, run
+`winget install ezwinports.make`. A Makefile that also uses `cp` or `mkdir -p`,
+as some below do, needs those on `PATH` too; Git for Windows has them.
 
 [Browse `examples/makefile/`](https://github.com/just-buildit/just-buildit/tree/main/examples/makefile)
 
@@ -306,6 +308,28 @@ PyMODINIT_FUNC
 PyInit_add(void) { return PyModule_Create(&addmodule); }
 ```
 
+**Prefer `make`?** The folder has a `Makefile` that does the same. Set
+`command = "make pyext"` in `pyproject.toml` to use it.
+
+**`Makefile`**
+
+```makefile
+# The same build as build.cmake, for those who prefer make. To use it, set
+# `command = "make pyext"` in pyproject.toml.
+export CC := $(JUST_BUILDIT_CC)
+
+# Start clean: an old _build remembers tools from a finished pip install.
+pyext: clean
+	cmake -S . -B _build -G Ninja -DCMAKE_BUILD_TYPE=Release
+	cmake --build _build
+	cmake --install _build --prefix $(JUST_BUILDIT_OUTPUT_DIR)
+
+clean:
+	cmake -E rm -rf _build
+
+.PHONY: pyext clean
+```
+
 ______________________________________________________________________
 
 ## Meson
@@ -395,6 +419,29 @@ option('python_path', type: 'string', value: 'python3',
 ```
 
 **`src/add.c`** — same as the CMake example above.
+
+**Prefer `make`?** The folder has a `Makefile` that does the same. Set
+`command = "make pyext"` in `pyproject.toml` to use it.
+
+**`Makefile`**
+
+```makefile
+# The same build as build_ext.py, for those who prefer make. To use it, set
+# `command = "make pyext"` in pyproject.toml.
+export CC := $(JUST_BUILDIT_CC)
+
+# Start clean: an old _build remembers tools from a finished pip install.
+pyext: clean
+	meson setup _build -Dbuildtype=release \
+	    -Dpython_path="$${JUST_BUILDIT_PYTHON:-python3}"
+	meson compile -C _build
+	cp _build/*$(JUST_BUILDIT_EXT_SUFFIX) $(JUST_BUILDIT_OUTPUT_DIR)/
+
+clean:
+	rm -rf _build
+
+.PHONY: pyext clean
+```
 
 ______________________________________________________________________
 
@@ -540,6 +587,31 @@ PyMODINIT_FUNC
 PyInit__core(void) { return PyModule_Create(&coremodule); }
 ```
 
+**Prefer `make`?** The folder has a `Makefile` that does the same. Set
+`command = "make"` in `pyproject.toml` to use it.
+
+**`Makefile`**
+
+```makefile
+# The same build as build_ext.py, for those who prefer make. To use it, set
+# `command = "make"` in pyproject.toml.
+EXT := $(JUST_BUILDIT_OUTPUT_DIR)/calc/_core$(JUST_BUILDIT_EXT_SUFFIX)
+
+all: $(EXT)
+	cp src/calc/__init__.py $(JUST_BUILDIT_OUTPUT_DIR)/calc/
+
+$(EXT):
+	mkdir -p $(JUST_BUILDIT_OUTPUT_DIR)/calc
+	$(JUST_BUILDIT_CC) $(JUST_BUILDIT_LDFLAGS) \
+		-I$(JUST_BUILDIT_INCLUDE_DIR) \
+		src/calc/_core.c \
+		-o $(EXT) \
+		$(JUST_BUILDIT_LIBS)
+
+clean:
+	rm -f src/calc/_core*.so src/calc/_core*.pyd
+```
+
 ______________________________________________________________________
 
 ## Nested packages with multiple extensions
@@ -590,6 +662,44 @@ repair = false
 
 **`build_ext.py`** — the same script as the mixed example above. It compiles
 every `.c` file it finds, however deep.
+
+**Prefer `make`?** The folder has a `Makefile` that does the same. Set
+`command = "make"` in `pyproject.toml` to use it.
+
+**`Makefile`**
+
+```makefile
+# The same build as build_ext.py, for those who prefer make. To use it, set
+# `command = "make"` in pyproject.toml.
+OUT := $(JUST_BUILDIT_OUTPUT_DIR)
+EXT := $(JUST_BUILDIT_EXT_SUFFIX)
+CC_EXT = $(JUST_BUILDIT_CC) $(JUST_BUILDIT_LDFLAGS) -I$(JUST_BUILDIT_INCLUDE_DIR) $< -o $@ $(JUST_BUILDIT_LIBS)
+
+EXTS := \
+	$(OUT)/imagelib/filters/_blur$(EXT) \
+	$(OUT)/imagelib/codec/_encode$(EXT)
+
+PY := $(wildcard src/imagelib/*.py src/imagelib/*/*.py)
+
+all: $(EXTS) $(PY:src/%=$(OUT)/%)
+
+$(OUT)/%.py: src/%.py
+	mkdir -p $(@D)
+	cp $< $@
+
+$(OUT)/imagelib/filters/_blur$(EXT): src/imagelib/filters/_blur.c | $(OUT)/imagelib/filters
+	$(CC_EXT)
+
+$(OUT)/imagelib/codec/_encode$(EXT): src/imagelib/codec/_encode.c | $(OUT)/imagelib/codec
+	$(CC_EXT)
+
+$(OUT)/imagelib/filters $(OUT)/imagelib/codec:
+	mkdir -p $@
+
+clean:
+	rm -f src/imagelib/filters/_blur*.so src/imagelib/filters/_blur*.pyd
+	rm -f src/imagelib/codec/_encode*.so src/imagelib/codec/_encode*.pyd
+```
 
 ______________________________________________________________________
 
