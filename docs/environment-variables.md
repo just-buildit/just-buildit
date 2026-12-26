@@ -31,6 +31,10 @@ ______________________________________________________________________
 
 `JUST_BUILDIT_CC` is `$CC` when you set it.
 
+`python` or `python3` at the start of a `command` is this same
+`JUST_BUILDIT_PYTHON`. For another one, write its version or full path, such as
+`python3.12`.
+
 `JUST_BUILDIT_LIBS` is only non-empty when a custom `command` is configured
 **and** the platform is Windows — where Python's import library
 (`python3X.lib`, from the native CPython install) must be linked explicitly.

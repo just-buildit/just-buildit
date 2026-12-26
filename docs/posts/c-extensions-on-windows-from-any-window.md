@@ -50,11 +50,12 @@ command = "python build_ext.py"
 ```
 
 `python` here is the Python that is building, so there is nothing more to
-install.
+install. The [`mixed` example](../examples.md#mixed-pure-python-c-extension) has
+such a script.
 
 On Linux and macOS, `make` comes with the compiler, and a Makefile may suit you
 better. Your command now gets `JUST_BUILDIT_CC`, the compiler to use: `cc`
-there, `clang-cl` on Windows, or your own `$CC`. This is a whole one:
+there, `clang-cl` on Windows, or your own `$CC`. This is a whole Makefile:
 
 ```makefile
 --8<-- "examples/makefile/Makefile"
@@ -78,7 +79,8 @@ python -c "import add; print(add.add(1, 2))"
 
 `cmake`, `meson`, `mixed` and `nested` no longer need `make`. If you prefer it,
 install `cmake-make`, `meson-make`, `mixed-make` or `nested-make`: the same
-projects, driven by a Makefile. If you use Bazel, that example now builds on Windows as well.
+projects, driven by a Makefile. If you use Bazel, that example now builds on
+Windows as well.
 
 They are built on every change, on x64 and ARM64 Windows, in a window
 where nothing was set up first. See the [examples](../examples.md).

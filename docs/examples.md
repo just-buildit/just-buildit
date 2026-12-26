@@ -20,19 +20,19 @@ else on Linux, macOS or Windows:
 
 | Your project                                 | Copy                                                                                                                      |
 | :------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------ |
-| C files in one folder                        | [`make`](#zero-config): no build command                                                                                  |
+| C files in one folder                        | [`make`](#zero-config), which despite its name needs no `make` and no build command                                       |
 | Several extensions, or Python and C together | [`mixed`](#mixed-pure-python-c-extension) or [`nested`](#nested-packages-with-multiple-extensions): a short Python script |
 
 **The best fit for your platform.** Choose one of these when you build on fewer
 platforms, or already use the tool:
 
-| You use              | Copy                                                                        |
-| :------------------- | :-------------------------------------------------------------------------- |
-| Linux or macOS       | [`makefile`](#makefile): `make` is there with the compiler                  |
-| Windows only         | `make`: nothing to add. For your own Makefile with MSVC's flags, `clang-cl` |
-| CMake or Meson       | `cmake` or `meson`                                                          |
-| `make` to drive them | `cmake-make`, `meson-make`, `mixed-make` or `nested-make`                   |
-| Bazel                | `bazel`                                                                     |
+| You use                       | Copy                                                                                     |
+| :---------------------------- | :--------------------------------------------------------------------------------------- |
+| Linux or macOS                | [`makefile`](#makefile): `make` is there with the compiler                               |
+| Windows only                  | the first row above: nothing to add. For your own Makefile with MSVC's flags, `clang-cl` |
+| CMake or Meson                | `cmake` or `meson`                                                                       |
+| `make`, for the same projects | `cmake-make`, `meson-make`, `mixed-make` or `nested-make`                                |
+| Bazel                         | `bazel`                                                                                  |
 
 The Makefiles build on Windows too, once you install `make`.
 

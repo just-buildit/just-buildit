@@ -115,6 +115,45 @@ class TestBuildOnWindows(unittest.TestCase):
                 cmd = _build._on_path([name, "-LD"], {"PATH": f"x;{d}"})
                 self.assertEqual(cmd, [str(exe), "-LD"])
 
+    def test_an_odd_pathext_still_finds_the_compiler(self):
+        with tempfile.TemporaryDirectory() as d:
+            exe = Path(d, "clang-cl.exe")
+            exe.touch()
+            for pathext in (".COM;.EXE;", ""):
+                with self.subTest(pathext), mock.patch.dict(
+                    _build.os.environ, {"PATHEXT": pathext}
+                ):
+                    found = _build._which("clang-cl", {"PATH": d})
+                    self.assertEqual(found, str(exe))
+
+    @unittest.skipIf(
+        os.name == "nt" or getattr(os, "geteuid", int)() == 0,
+        "needs a folder it cannot read",
+    )
+    def test_an_unreadable_folder_on_path_is_passed_over(self):
+        with tempfile.TemporaryDirectory() as d:
+            shut, exe = Path(d, "shut"), Path(d, "make.exe")
+            shut.mkdir(mode=0)
+            exe.touch()
+            found = _build._which("make", {"PATH": f"{shut};{d}"})
+            self.assertEqual(found, str(exe))
+
+    def test_a_program_with_a_folder_is_the_projects(self):
+        orig = os.getcwd()
+        with tempfile.TemporaryDirectory() as d:
+            for root in ("project", "other"):
+                Path(d, root, "scripts").mkdir(parents=True)
+                Path(d, root, "scripts", "build.cmd").touch()
+            os.chdir(Path(d, "project"))
+            try:
+                for name in ("scripts/build", "scripts/build.cmd"):
+                    self.assertEqual(
+                        _build._which(name, {"PATH": str(Path(d, "other"))}),
+                        "scripts/build.cmd",
+                    )
+            finally:
+                os.chdir(orig)
+
     def test_a_make_bat_in_the_project_is_not_make(self):
         orig = os.getcwd()
         with self._windows(), tempfile.TemporaryDirectory() as d:

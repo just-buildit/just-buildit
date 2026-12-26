@@ -201,14 +201,19 @@ def _which(program: str, env: dict[str, str]) -> str | None:
     Not `shutil.which`, which looks in the current folder first: `make` in a
     project with a Sphinx-style make.bat would run that file.
     """
-    exts = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";")
+    exts = [e for e in os.environ.get("PATHEXT", "").split(";") if e]
+    exts = exts or [".COM", ".EXE", ".BAT", ".CMD"]
     if Path(program).suffix.upper() in (e.upper() for e in exts):
         exts = [""]
-    for folder in env.get("PATH", "").split(";"):
+    folders = [f.strip('"') for f in env.get("PATH", "").split(";") if f]
+    if os.path.dirname(program):
+        folders = [""]  # scripts/build is the project's own, not PATH's
+    for folder in folders:
         for ext in exts:
-            found = Path(folder.strip('"'), program + ext.lower())
-            if folder and found.is_file():
-                return str(found)
+            found = os.path.join(folder, program + ext.lower())
+            # Not Path.is_file, which raises for a folder it may not read.
+            if os.path.isfile(found):
+                return found
     return None
 
 
@@ -505,7 +510,12 @@ def run_repair(
     # often not on PATH: by default on Windows, and in a venv not activated.
     found = program
     if not shutil.which(program):
-        found = shutil.which(program, path=sysconfig.get_path("scripts"))
+        # The second is where pip installs without administrator rights.
+        beside = [
+            sysconfig.get_path("scripts"),
+            sysconfig.get_path("scripts", f"{os.name}_user"),
+        ]
+        found = shutil.which(program, path=os.pathsep.join(beside))
     if not found:
         how = "Install uv, which provides it:\n  pip install uv\n\n"
         raise RuntimeError(
