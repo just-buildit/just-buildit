@@ -40,9 +40,11 @@ ______________________________________________________________________
 
 Flat layouts, nested packages, multiple extensions across subdirectories, mixed pure Python and C — whatever your build produces.
 
-**Zero config** — a single C extension in `src/mylib/`:
+**Zero config** — for a single C extension in `src/mylib/`, put this in
+`pyproject.toml` at the root of your project:
 
 ```toml
+# pyproject.toml
 [build-system]
 requires = ["just-buildit"]
 build-backend = "just_buildit"
@@ -52,12 +54,14 @@ name = "mylib"
 version = "0.1.0"
 ```
 
-Run `pip install .` and just-buildit finds `src/mylib/`, compiles every `.c`
+Run `pip install .` in that folder and just-buildit finds `src/mylib/`, compiles every `.c`
 file it contains, and ships the result.
 
-**Custom build command** — Make, CMake, Meson, Bazel, or anything else:
+**Custom build command** — to build with Make, CMake, Meson, Bazel, or anything
+else, add this to the same `pyproject.toml`:
 
 ```toml
+# pyproject.toml
 [tool.just-buildit]
 command = "make"
 ```
