@@ -37,10 +37,15 @@ from typing import Literal
 
 from . import msvc
 
+# Pinned: the tool decides a wheel's platform tag and which libraries go into
+# it, so with "whatever is newest" a project's wheel could change with no
+# commit anywhere (gh-83). A project picks another version with `repair`.
+# `--python`, because uvx otherwise takes the Python the project builds with,
+# and these versions do not run on 3.8 or 3.9.
 _REPAIR_COMMANDS = {
-    "Linux": "uvx auditwheel repair",
-    "Darwin": "uvx --from delocate delocate-wheel",
-    "Windows": "uvx delvewheel repair",
+    "Linux": "uvx --python '>=3.10' auditwheel==6.8.2 repair",
+    "Darwin": "uvx --python '>=3.10' --from delocate==0.13.0 delocate-wheel",
+    "Windows": "uvx --python '>=3.10' delvewheel==1.13.4 repair",
 }
 
 

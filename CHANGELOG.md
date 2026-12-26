@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Wheel repair runs exact versions of its tool** (gh-83): auditwheel 6.8.2,
+    delocate 0.13.0, delvewheel 1.13.4, on Python 3.10 or newer. It ran whatever
+    was newest, so a project's wheel could change with no commit anywhere. Name
+    another version in `repair`.
+
+### Fixed
+
+- **The `bazel` example builds on Windows** (gh-75), x64 and ARM64, without
+    bash.
+
 ## [0.9.0] — 2026-12-26
 
 ### Added

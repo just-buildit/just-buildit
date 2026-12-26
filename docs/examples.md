@@ -11,8 +11,7 @@ python -c "import add; print(add.add(1, 2))"
 ```
 
 Every example installs this way: `make` (zero config, no Makefile), `makefile`,
-`cmake`, `meson`, `mixed`, `nested`, and `bazel`, which needs Bazel and does
-not build on Windows yet.
+`cmake`, `meson`, `mixed`, `nested`, and `bazel`, which needs Bazel.
 
 ## Get a C compiler
 
@@ -355,14 +354,8 @@ python -c "import add; print(add.add(1, 2))"
 
 **Wheel repair on Windows**
 
-For distribution, set `repair = true` (or omit it) and install `delvewheel`:
-
-```sh
-pip install delvewheel
-```
-
-just-buildit auto-detects `uvx delvewheel repair` on Windows and bundles
-the required DLLs into the wheel.
+For distribution, remove `repair = false`. just-buildit then runs `delvewheel`
+through `uvx`, which bundles the required DLLs into the wheel.
 
 ______________________________________________________________________
 

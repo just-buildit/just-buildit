@@ -18,6 +18,7 @@ nav = [
   { "Configuration"         = "configuration.md"           },
   { "Contributing"          = "contributing.md"            },
   { "Posts" = [
+    { "C extensions on Windows, from any window" = "posts/c-extensions-on-windows-from-any-window.md" },
     { "Python C extensions shouldn't be this hard" = "posts/python-c-extensions-shouldnt-be-this-hard.md" },
   ]},
 ]

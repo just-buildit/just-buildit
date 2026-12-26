@@ -3,10 +3,14 @@ genrule(
     srcs = ["src/greeter.c"],
     outs = ["greeter.so"],
     cmd = """
-        $$CC $$JUST_BUILDIT_LDFLAGS \
+        $$JUST_BUILDIT_CC $$JUST_BUILDIT_LDFLAGS \
             -I$$JUST_BUILDIT_INCLUDE_DIR \
             $(location src/greeter.c) \
             -o $@ \
             $$JUST_BUILDIT_LIBS
     """,
+    # The same line for Windows, where Bazel runs it with cmd.exe: no bash.
+    cmd_bat = "%JUST_BUILDIT_CC% %JUST_BUILDIT_LDFLAGS% " +
+              "-I\"%JUST_BUILDIT_INCLUDE_DIR%\" $(location src/greeter.c) " +
+              "-o $@ %JUST_BUILDIT_LIBS%",
 )
