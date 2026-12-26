@@ -139,6 +139,18 @@ class TestBuildOnWindows(unittest.TestCase):
         self.assertIn("winget install", self._failing_command(None))
         self.assertEqual(self._failing_command("clang-cl.exe"), "")
 
+    def test_the_hint_ends_the_error_of_a_failed_command(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(
+            _build, "_no_compiler_hint", return_value="\n\nTHE HINT"
+        ), self.assertRaisesRegex(RuntimeError, "THE HINT$"):
+            _build.run_build(
+                name="x",
+                package="x",
+                command='python -c "raise SystemExit(3)"',
+                output_dir=Path(d, "out"),
+                project_root=Path(d),
+            )
+
     def test_a_missing_build_tool_is_named(self):
         with tempfile.TemporaryDirectory() as d, self.assertRaisesRegex(
             RuntimeError, "'no-such-tool' was not found"

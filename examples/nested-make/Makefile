@@ -1,5 +1,4 @@
-# The same build as build_ext.py, for those who prefer make. To use it, set
-# `command = "make"` in pyproject.toml.
+# The same build as examples/nested, driven by make.
 OUT := $(JUST_BUILDIT_OUTPUT_DIR)
 EXT := $(JUST_BUILDIT_EXT_SUFFIX)
 CC_EXT = $(JUST_BUILDIT_CC) $(JUST_BUILDIT_LDFLAGS) -I"$(JUST_BUILDIT_INCLUDE_DIR)" $< -o $@ $(JUST_BUILDIT_LIBS)

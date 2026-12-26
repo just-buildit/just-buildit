@@ -10,8 +10,15 @@ pip install ./examples/make
 python -c "import add; print(add.add(1, 2))"
 ```
 
-Every example installs this way: `make` (zero config, no Makefile), `makefile`,
-`cmake`, `meson`, `mixed`, `nested`, and `bazel`, which needs Bazel.
+Every example installs this way. `make` is the one above: no build command and
+no Makefile.
+
+| Build with                        | Install                                                                        |
+| :-------------------------------- | :----------------------------------------------------------------------------- |
+| nothing: just-buildit compiles it | `./examples/make`                                                              |
+| a script, on any platform         | `./examples/cmake`, `meson`, `mixed`, `nested`                                 |
+| `make`                            | `./examples/makefile`, `cmake-make`, `meson-make`, `mixed-make`, `nested-make` |
+| Bazel                             | `./examples/bazel`                                                             |
 
 ## Get a C compiler
 
@@ -149,13 +156,16 @@ python -c "import add; print(add.add(3, 4))"
 --8<-- "examples/cmake/src/add.c"
 ```
 
-**Prefer `make`?** The folder has a `Makefile` that does the same. Set
-`command = "make pyext"` in `pyproject.toml` to use it.
+**Prefer `make`?** The same project, driven by a Makefile:
+
+```sh
+pip install ./examples/cmake-make
+```
 
 **`Makefile`**
 
 ```makefile
---8<-- "examples/cmake/Makefile"
+--8<-- "examples/cmake-make/Makefile"
 ```
 
 ______________________________________________________________________
@@ -197,13 +207,16 @@ python -c "import add; print(add.add(5, 6))"
 
 **`src/add.c`** — same as the CMake example above.
 
-**Prefer `make`?** The folder has a `Makefile` that does the same. Set
-`command = "make pyext"` in `pyproject.toml` to use it.
+**Prefer `make`?** The same project, driven by a Makefile:
+
+```sh
+pip install ./examples/meson-make
+```
 
 **`Makefile`**
 
 ```makefile
---8<-- "examples/meson/Makefile"
+--8<-- "examples/meson-make/Makefile"
 ```
 
 ______________________________________________________________________
@@ -254,13 +267,16 @@ src/calc/
 --8<-- "examples/mixed/src/calc/_core.c"
 ```
 
-**Prefer `make`?** The folder has a `Makefile` that does the same. Set
-`command = "make"` in `pyproject.toml` to use it.
+**Prefer `make`?** The same project, driven by a Makefile:
+
+```sh
+pip install ./examples/mixed-make
+```
 
 **`Makefile`**
 
 ```makefile
---8<-- "examples/mixed/Makefile"
+--8<-- "examples/mixed-make/Makefile"
 ```
 
 ______________________________________________________________________
@@ -302,13 +318,16 @@ src/imagelib/
 **`build_ext.py`** — the same script as the mixed example above. It compiles
 every `.c` file it finds, however deep.
 
-**Prefer `make`?** The folder has a `Makefile` that does the same. Set
-`command = "make"` in `pyproject.toml` to use it.
+**Prefer `make`?** The same project, driven by a Makefile:
+
+```sh
+pip install ./examples/nested-make
+```
 
 **`Makefile`**
 
 ```makefile
---8<-- "examples/nested/Makefile"
+--8<-- "examples/nested-make/Makefile"
 ```
 
 ______________________________________________________________________

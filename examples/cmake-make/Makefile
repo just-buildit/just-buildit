@@ -1,5 +1,4 @@
-# The same build as build.cmake, for those who prefer make. To use it, set
-# `command = "make pyext"` in pyproject.toml.
+# The same build as examples/cmake, driven by make.
 export CC := $(JUST_BUILDIT_CC)
 
 # Start clean: an old _build remembers tools from a finished pip install.

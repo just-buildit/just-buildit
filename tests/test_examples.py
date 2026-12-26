@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import os
 import platform
-import re
 import shutil
 import subprocess
 import sys
@@ -242,65 +241,58 @@ class TestMixedExample(unittest.TestCase):
         self.assertEqual(result, (5, 0))
 
 
-class TestMakefilesBuildTheSame(unittest.TestCase):
-    """cmake, meson, mixed and nested build with their Makefile too.
+class TestMakeDrivenExamples(unittest.TestCase):
+    """examples/*-make: cmake, meson, mixed and nested, driven by make."""
 
-    Each ships two builds: a script, which `pip install` runs, and a Makefile
-    for those who prefer make. Nothing else would run the second one.
-    """
-
-    def _build_with_make(self, example, command, module, *tools):
+    def _files(self, name, module, *tools):
+        """Build the example as it is, import it, and return its files."""
         _need("make", *tools)
         _need_compiler()
-        with (
-            tempfile.TemporaryDirectory(
-                prefix="jb-both-", ignore_cleanup_errors=True
-            )
-            if sys.version_info >= (3, 10)
-            else tempfile.TemporaryDirectory(prefix="jb-both-")
-        ) as tmp:
-            project = Path(tmp) / example
-            shutil.copytree(
-                EXAMPLES / example,
-                project,
-                ignore=shutil.ignore_patterns("_build"),
-            )
-            toml = project / "pyproject.toml"
-            text, n = re.subn(
-                r"(?m)^command = .*$",
-                f'command = "{command}"',
-                toml.read_text(encoding="utf-8"),
-            )
-            self.assertEqual(n, 1)
-            toml.write_text(text, encoding="utf-8")
-            dist = Path(tmp) / "dist"
-            dist.mkdir()
-            wheel = _build_example(project, dist)
-            made = set(zipfile.ZipFile(dist / wheel).namelist())
-            # Imported by a process of its own: Windows cannot delete the
-            # folder while this one has the extension loaded.
-            site = Path(tmp) / "site"
-            zipfile.ZipFile(dist / wheel).extractall(site)
-            subprocess.run(
-                [sys.executable, "-c", f"import {module}"],
-                env={**os.environ, "PYTHONPATH": str(site)},
-                check=True,
-            )
-        return made
+        tmp = tempfile.mkdtemp(prefix="jb-driven-")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        wheel = _build_example(EXAMPLES / name, Path(tmp))
+        site = Path(tmp, "site")
+        with zipfile.ZipFile(Path(tmp, wheel)) as zf:
+            zf.extractall(site)
+            files = zf.namelist()
+        # In a process of its own: three examples have a module named add.
+        subprocess.run(
+            [sys.executable, "-c", f"import {module}"],
+            env={**os.environ, "PYTHONPATH": str(site)},
+            check=True,
+        )
+        return files
 
     def test_cmake(self):
-        self._build_with_make("cmake", "make pyext", "add", "cmake", "ninja")
+        self._files("cmake-make", "add", "cmake", "ninja")
 
     def test_meson(self):
-        self._build_with_make("meson", "make pyext", "add", "meson", "ninja")
+        self._files("meson-make", "add", "meson", "ninja")
 
     def test_mixed(self):
-        made = self._build_with_make("mixed", "make", "calc")
-        self.assertIn("calc/__init__.py", made)
+        files = self._files("mixed-make", "calc")
+        self.assertIn("calc/__init__.py", files)
 
     def test_nested(self):
-        made = self._build_with_make("nested", "make", "imagelib")
-        self.assertIn("imagelib/codec/__init__.py", made)
+        files = self._files("nested-make", "imagelib")
+        self.assertIn("imagelib/codec/__init__.py", files)
+
+    def test_the_sources_are_the_same_as_without_make(self):
+        """Two copies, so they are held equal."""
+        for twin in sorted(EXAMPLES.glob("*-make")):
+            src = twin / "src"
+            other = EXAMPLES / twin.name[: -len("-make")] / "src"
+
+            def tree(d):
+                return {
+                    p.relative_to(d): p.read_text(encoding="utf-8")
+                    for p in d.rglob("*")
+                    if p.suffix in (".c", ".py")
+                }
+
+            with self.subTest(twin.name):
+                self.assertTrue(tree(src))
+                self.assertEqual(tree(src), tree(other))
 
 
 class TestBazelExample(unittest.TestCase):
