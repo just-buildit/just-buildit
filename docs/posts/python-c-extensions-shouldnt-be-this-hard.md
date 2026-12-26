@@ -164,7 +164,12 @@ uv sync
 cmake --preset windows-release
 cmake --build --preset windows-release
 ctest --preset windows-release
+.venv\Scripts\python -m unittest discover -s src -p "test_*.py"
 ```
+
+On Windows on ARM, give `msvc-env.ps1` `arm64` in place of `x64`: the compiler
+has to build for the same processor as the Python that uv installs. It needs the
+ARM64 compiler and libraries of the Visual Studio Build Tools.
 
 - [just-buildit](https://just-buildit.github.io/just-buildit/) — the PEP 517
     backend
