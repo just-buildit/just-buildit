@@ -80,7 +80,7 @@ class TestRepairPins(unittest.TestCase):
         scripts = _build.sysconfig.get_path("scripts")
 
         def which(name, path=None):
-            return "/venv/bin/uvx" if path == scripts else None
+            return "/venv/bin/uvx" if path and scripts in path else None
 
         with mock.patch.object(
             _build.shutil, "which", side_effect=which
