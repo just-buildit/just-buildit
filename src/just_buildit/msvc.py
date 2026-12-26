@@ -1,5 +1,5 @@
 """
-_msvc.py — the compiler environment a build needs on Windows.
+msvc.py — the compiler environment a build needs on Windows.
 
 clang-cl compiles against Visual Studio's headers and libraries, and finds
 them through variables that a "Developer PowerShell" sets. In a plain window
@@ -8,7 +8,8 @@ Studio's own `vcvarsall.bat` for them, for the architecture of the Python the
 extension is built for: an ARM64 Python cannot load an x64 extension, and the
 other way round.
 
-just-makeit uses this module for the builds it runs itself, so it is written
+Public: just-makeit calls `environment()` and `missing()` for the builds it
+runs itself, so a change to either is a change to an interface. It is written
 in terms of a `sysconfig.get_platform()` string and an environment mapping,
 not of the running interpreter.
 """

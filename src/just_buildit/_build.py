@@ -19,7 +19,7 @@ Environment variables set for the build command:
   JUST_BUILDIT_CC            the C compiler: $CC, else clang-cl on Windows, cc
 
 On Windows the command also gets Visual Studio's developer environment, set
-up for the architecture of the Python being built for (see _msvc.py).
+up for the architecture of the Python being built for (see msvc.py).
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ import tempfile
 from pathlib import Path
 from typing import Literal
 
-from . import _msvc
+from . import msvc
 
 _REPAIR_COMMANDS = {
     "Linux": "uvx auditwheel repair",
@@ -122,7 +122,7 @@ def _with_msvc(env: dict[str, str]) -> dict[str, str]:
     """
     if platform.system() != "Windows":
         return env
-    return {**env, **(_msvc.environment(sysconfig.get_platform(), env) or {})}
+    return {**env, **(msvc.environment(sysconfig.get_platform(), env) or {})}
 
 
 def _drop_windows_byproducts(output_dir: Path, ext_suffix: str) -> None:
@@ -162,7 +162,7 @@ def _run_default(
     print(f"just-buildit: default build: {shlex.join(cmd)}", flush=True)
     cmd = _on_path(cmd, env)
     if platform.system() == "Windows" and not shutil.which(cmd[0]):
-        raise RuntimeError(_msvc.missing(sysconfig.get_platform()))
+        raise RuntimeError(msvc.missing(sysconfig.get_platform()))
     result = subprocess.run(cmd, cwd=str(project_root), env=env)
     if result.returncode != 0:
         raise RuntimeError(

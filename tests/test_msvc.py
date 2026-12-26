@@ -1,5 +1,5 @@
 """
-Unit tests for just_buildit._msvc and its use in _build -- simulated, so they
+Unit tests for just_buildit.msvc and its use in _build -- simulated, so they
 run on every OS. The real thing runs in CI's test-windows, in a window where
 nothing is set up.
 """
@@ -17,7 +17,7 @@ SRC = Path(__file__).parent.parent / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from just_buildit import _build, _msvc
+from just_buildit import _build, msvc
 
 
 def _done(stdout, returncode=0):
@@ -34,11 +34,11 @@ class TestEnvironment(unittest.TestCase):
 
     def _load(self, tag, env, result=None, bat=BAT):
         with mock.patch.object(
-            _msvc, "_vcvarsall", return_value=bat
+            msvc, "_vcvarsall", return_value=bat
         ) as find, mock.patch.object(
-            _msvc.subprocess, "run", return_value=result
+            msvc.subprocess, "run", return_value=result
         ) as run:
-            found = _msvc.environment(tag, env)
+            found = msvc.environment(tag, env)
         return found, find, run
 
     def test_loads_for_the_architecture_of_the_python(self):
@@ -77,19 +77,19 @@ class TestEnvironment(unittest.TestCase):
 
     def test_vswhere_is_asked_for_that_architectures_tools(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(
-            _msvc.os.environ, {"PROGRAMFILES(X86)": d}
+            msvc.os.environ, {"PROGRAMFILES(X86)": d}
         ), mock.patch.object(
-            _msvc.subprocess, "run", return_value=_done("")
+            msvc.subprocess, "run", return_value=_done("")
         ) as run:
-            self.assertIsNone(_msvc._vcvarsall("arm64"))
+            self.assertIsNone(msvc._vcvarsall("arm64"))
             run.assert_not_called()
             exe = Path(
                 d, "Microsoft Visual Studio", "Installer", "vswhere.exe"
             )
             exe.parent.mkdir(parents=True)
             exe.touch()
-            self.assertIsNone(_msvc._vcvarsall("arm64"))
-            self.assertIn(_msvc._TOOLS["arm64"], run.call_args[0][0])
+            self.assertIsNone(msvc._vcvarsall("arm64"))
+            self.assertIn(msvc._TOOLS["arm64"], run.call_args[0][0])
 
 
 class TestBuildOnWindows(unittest.TestCase):
