@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.9.1] — 2026-12-26
+
 ### Added
 
 - **`cmake-make`, `meson-make`, `mixed-make` and `nested-make`**, the examples
