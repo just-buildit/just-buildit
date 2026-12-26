@@ -5,6 +5,10 @@
 [![CI](https://github.com/just-buildit/just-buildit/actions/workflows/ci.yml/badge.svg)](https://github.com/just-buildit/just-buildit/actions/workflows/ci.yml)
 [![Docs](https://github.com/just-buildit/just-buildit/actions/workflows/docs.yml/badge.svg)](https://github.com/just-buildit/just-buildit/actions/workflows/docs.yml)
 
+<!-- docs/index.md includes what is between the marks -->
+
+<!-- --8<-- [start:front] -->
+
 The missing [PEP 517](https://peps.python.org/pep-0517/) build backend for C extensions.
 
 You know how to build your project. just-buildit knows how to package it.
@@ -76,6 +80,8 @@ uvx just-buildit --current-version # -> 1.1.4.dev5  (what this tree builds as)
 uvx just-buildit --next-version    # -> 1.1.4       (what a release would tag)
 ```
 
+<!-- --8<-- [end:front] -->
+
 ______________________________________________________________________
 
 ## Documentation
@@ -89,11 +95,15 @@ ______________________________________________________________________
 
 ______________________________________________________________________
 
+<!-- --8<-- [start:needs] -->
+
 ## Requirements
 
 - Python 3.8+
 - A C compiler ([how to get one](https://just-buildit.github.io/just-buildit/examples/#get-a-c-compiler))
 - `uv` for wheel repair (`uvx auditwheel` / `uvx delocate-wheel` / `uvx delvewheel`)
+
+<!-- --8<-- [end:needs] -->
 
 ______________________________________________________________________
 

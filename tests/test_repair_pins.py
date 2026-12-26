@@ -124,6 +124,15 @@ class TestExamplesPageIncludesFiles(unittest.TestCase):
                     body, rf'^--8<-- "examples/[^"]*{re.escape(name)}"$'
                 )
 
+    def test_the_front_page_includes_the_readme(self):
+        """A copy of it drifts: one is edited and the other is not."""
+
+        def blocks(path):
+            text = Path(ROOT, path).read_text(encoding="utf-8")
+            return {b for b in text.split("\n\n") if b.strip("_\n ")}
+
+        self.assertEqual(blocks("README.md") & blocks("docs/index.md"), set())
+
 
 if __name__ == "__main__":
     unittest.main()
