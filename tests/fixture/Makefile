@@ -9,7 +9,9 @@
 ifeq ($(origin CC),default)
 CC      := $(JUST_BUILDIT_CC)
 endif
-CFLAGS  ?= -O2 -Wall
+# No -Wall: clang-cl reads it as cl.exe does, every warning there is, and
+# Python's own headers alone give 850 of them a build.
+CFLAGS  ?= -O2
 
 SRC     := src/hello/hello.c
 TARGET  := $(JUST_BUILDIT_OUTPUT_DIR)/$(JUST_BUILDIT_NAME)$(JUST_BUILDIT_EXT_SUFFIX)
