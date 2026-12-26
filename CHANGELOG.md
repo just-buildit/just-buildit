@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-12-26
+
 ### Added
 
 - **`JUST_BUILDIT_CC`**, the C compiler to use: `$CC`, else `clang-cl` on
