@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Makefile examples build under a folder with a space or an apostrophe**,
+    such as `C:\Users\Jane Doe`. If you copied one, copy it again.
+
 ## [0.9.1] — 2026-12-26
 
 ### Added

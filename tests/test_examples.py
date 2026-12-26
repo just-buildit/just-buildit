@@ -16,6 +16,7 @@ import unittest
 import zipfile
 from pathlib import Path
 from typing import ClassVar
+from unittest import mock
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 SRC = Path(__file__).parent.parent / "src"
@@ -293,6 +294,58 @@ class TestMakeDrivenExamples(unittest.TestCase):
             with self.subTest(twin.name):
                 self.assertTrue(tree(src))
                 self.assertEqual(tree(src), tree(other))
+
+
+class TestOddTempFolders(unittest.TestCase):
+    """The build's output folder is under the user's own, and on Windows that
+    is often C:/Users/<full name>: with a space, or an apostrophe."""
+
+    def _build_in(self, name, *tools):
+        _need(*tools)
+        _need_compiler()
+        root = tempfile.mkdtemp(prefix="jb-odd-")
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        for user in ("Jane Doe", "O'Brien"):
+            with self.subTest(user):
+                tmp = Path(root, user)
+                Path(tmp, "dist").mkdir(parents=True)
+                with mock.patch.object(tempfile, "tempdir", str(tmp)):
+                    wheel = _build_example(EXAMPLES / name, tmp / "dist")
+                self.assertTrue(Path(tmp, "dist", wheel).is_file())
+
+    def test_make(self):
+        self._build_in("make")
+
+    def test_makefile(self):
+        self._build_in("makefile", "make")
+
+    def test_mixed(self):
+        self._build_in("mixed")
+
+    def test_mixed_make(self):
+        self._build_in("mixed-make", "make")
+
+    def test_nested(self):
+        self._build_in("nested")
+
+    def test_nested_make(self):
+        self._build_in("nested-make", "make")
+
+    def test_cmake(self):
+        self._build_in("cmake", "cmake", "ninja")
+
+    def test_cmake_make(self):
+        self._build_in("cmake-make", "make", "cmake", "ninja")
+
+    def test_meson(self):
+        self._build_in("meson", "meson", "ninja")
+
+    def test_meson_make(self):
+        self._build_in("meson-make", "make", "meson", "ninja")
+
+    @unittest.skipUnless(os.name == "nt", "clang-cl example is Windows-only")
+    def test_clang_cl(self):
+        self._build_in("clang-cl", "make")
 
 
 class TestBazelExample(unittest.TestCase):

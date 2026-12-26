@@ -5,7 +5,7 @@ export CC := $(JUST_BUILDIT_CC)
 pyext: clean
 	cmake -S . -B _build -G Ninja -DCMAKE_BUILD_TYPE=Release
 	cmake --build _build
-	cmake --install _build --prefix $(JUST_BUILDIT_OUTPUT_DIR)
+	cmake --install _build --prefix "$(JUST_BUILDIT_OUTPUT_DIR)"
 
 clean:
 	cmake -E rm -rf _build
