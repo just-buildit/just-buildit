@@ -25,7 +25,7 @@ ______________________________________________________________________
 
 | Variable               |      Linux      |                  macOS                  |             Windows (clang-cl)             |
 | :--------------------- | :-------------: | :-------------------------------------: | :----------------------------------------: |
-| `JUST_BUILDIT_LDFLAGS` | `-shared -fPIC` | `-dynamiclib -undefined dynamic_lookup` |                   `/LD`                    |
+| `JUST_BUILDIT_LDFLAGS` | `-shared -fPIC` | `-dynamiclib -undefined dynamic_lookup` |                   `-LD`                    |
 | `JUST_BUILDIT_LIBS`    |    *(empty)*    |                *(empty)*                | `C:/Python314/libs/python314.lib` (a path) |
 | `JUST_BUILDIT_CC`      |      `cc`       |                  `cc`                   |                 `clang-cl`                 |
 
@@ -37,8 +37,9 @@ ______________________________________________________________________
 On Linux and macOS it is always empty; `JUST_BUILDIT_LDFLAGS` is sufficient.
 
 Windows builds use **clang-cl** against native CPython (the MSVC ABI), so the
-flags are MSVC's (`/LD`, `/Fe:`, `/Fo`), not gcc's. just-buildit removes the
-`.lib` and `.exp` files `/LD` leaves beside the extension, and any `.obj`,
+flags are MSVC's (`-LD`, `-Fe:`, `-Fo`), not gcc's. Write them with `-`: Git's
+`sh` would read `/LD` as a path. just-buildit removes the
+`.lib` and `.exp` files `-LD` leaves beside the extension, and any `.obj`,
 before packaging. Your command also gets Visual Studio's developer environment,
 set up for the architecture of the Python being built for, so it runs from a
 plain window. MinGW / MSYS2 Python is no longer supported.
@@ -72,7 +73,7 @@ if already present.
 
 | Variable            |           Default            | Effect                                                      |
 | :------------------ | :--------------------------: | ----------------------------------------------------------- |
-| `CC`                |             `cc`             | C compiler for zero-config builds (no `command` set)        |
+| `CC`                | `cc`; `clang-cl` on Windows  | C compiler; a build command gets it as `JUST_BUILDIT_CC`    |
 | `SOURCE_DATE_EPOCH` | `315532800` (1980-01-01 UTC) | Unix timestamp clamped into wheel and sdist archive entries |
 
 !!! tip "Selecting the C compiler"
@@ -84,9 +85,8 @@ if already present.
     CC=clang pip install .
     ```
 
-    This only affects **zero-config** builds (no `command` in
-    `[tool.just-buildit]`). Custom-command builds receive no `CC` injection —
-    your Makefile or CMake handles compiler selection directly.
+    A build with a `command` gets the same choice as `JUST_BUILDIT_CC`, and
+    uses it if your script or Makefile does.
 
 !!! info "Reproducible builds"
 

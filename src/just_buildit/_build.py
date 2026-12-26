@@ -58,12 +58,14 @@ def _ldflags() -> list[str]:
     """Return platform-appropriate shared-library link flags.
 
     Windows is clang-cl against native CPython (the MSVC ABI), so the flag
-    is MSVC's ``/LD`` (build a DLL), not gcc's ``-shared``.
+    is MSVC's ``/LD`` (build a DLL), not gcc's ``-shared``. Spelled ``-LD``,
+    which clang-cl and cl also read: Git's sh, which make runs a line through
+    when it holds a quote, turns ``/LD`` into ``C:/Program Files/Git/LD``.
     """
     if platform.system() == "Darwin":
         return ["-dynamiclib", "-undefined", "dynamic_lookup"]
     if platform.system() == "Windows":
-        return ["/LD"]
+        return ["-LD"]
     return ["-shared", "-fPIC"]
 
 
@@ -106,10 +108,13 @@ def _python_link_flags() -> list[str]:
 
 
 def _cc() -> str:
-    """Return the C compiler: $CC, else clang-cl on Windows, cc elsewhere."""
-    return os.environ.get(
-        "CC", "clang-cl" if platform.system() == "Windows" else "cc"
-    )
+    """Return the C compiler: $CC, else clang-cl on Windows, cc elsewhere.
+
+    With forward slashes on Windows, like every path a build command gets.
+    """
+    if platform.system() == "Windows":
+        return os.environ.get("CC", "clang-cl").replace("\\", "/")
+    return os.environ.get("CC", "cc")
 
 
 # What the MSVC linker leaves beside a DLL build. None belongs in a wheel:
@@ -118,29 +123,46 @@ def _cc() -> str:
 _WINDOWS_BYPRODUCTS = ("*.exp", "*.obj")
 
 
-def _with_msvc(env: dict[str, str]) -> dict[str, str]:
+def _with_msvc(
+    env: dict[str, str], *, required: bool = True
+) -> dict[str, str]:
     """Return `env` with Visual Studio's developer environment on Windows.
 
     Unchanged elsewhere, and where no Visual Studio is installed: a command
     may bring its own compiler. A build that then fails says what is missing
     (`_no_compiler_hint`).
+
+    With required=False, an environment that cannot be set up is a warning:
+    a command whose user chose the compiler ($CC) may not need it.
     """
     if platform.system() != "Windows":
         return env
-    return {**env, **(msvc.environment(sysconfig.get_platform(), env) or {})}
+    try:
+        found = msvc.environment(sysconfig.get_platform(), env)
+    except RuntimeError as e:
+        if required:
+            raise
+        print(f"just-buildit: warning: {e}", flush=True)
+        return env
+    return {**env, **(found or {})}
 
 
 def _no_compiler_hint(env: dict[str, str]) -> str:
     """Return how to install a compiler, when `env` has none on Windows.
 
-    For the end of a failed command's message: make and cmake each say in
+    For the end of a failed build's message: make and cmake each say in
     their own words that they found no compiler, and neither says what to do.
+    clang-cl alone is not enough: without Visual Studio's variables it finds
+    no headers or libraries. "If", because the build may have failed for
+    another reason, and the install is several gigabytes.
     """
     if platform.system() != "Windows" or os.environ.get("CC"):
         return ""
-    if shutil.which("clang-cl", path=env.get("PATH")):
+    if env.get("VSCMD_ARG_TGT_ARCH") and _which("clang-cl", env):
         return ""
-    return "\n\n" + msvc.missing(sysconfig.get_platform())
+    return "\n\nIf this build needs a C compiler:\n" + msvc.missing(
+        sysconfig.get_platform()
+    )
 
 
 def _join(args: list[str]) -> str:
@@ -173,16 +195,40 @@ def _drop_windows_byproducts(output_dir: Path, ext_suffix: str) -> None:
             f.unlink()
 
 
+def _which(program: str, env: dict[str, str]) -> str | None:
+    """Find `program` on `env`'s PATH on Windows, and only there.
+
+    Not `shutil.which`, which looks in the current folder first: `make` in a
+    project with a Sphinx-style make.bat would run that file.
+    """
+    exts = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";")
+    if Path(program).suffix.upper() in (e.upper() for e in exts):
+        exts = [""]
+    for folder in env.get("PATH", "").split(";"):
+        for ext in exts:
+            found = Path(folder.strip('"'), program + ext.lower())
+            if folder and found.is_file():
+                return str(found)
+    return None
+
+
 def _on_path(cmd: list[str], env: dict[str, str]) -> list[str]:
-    """Return `cmd` with its program looked up on `env`'s PATH.
+    """Return `cmd` with the program that is to run.
+
+    `python` is the Python that is building: many systems have no program of
+    that name on PATH, and on Windows it may be the Microsoft Store's
+    placeholder.
 
     Windows looks a program up on the PATH of the process that starts it,
     not on the one it is given, so a compiler that only the developer
     environment knows would not be found.
     """
+    program, *args = cmd
+    if program in ("python", "python3"):
+        return [sys.executable, *args]
     if platform.system() != "Windows":
         return cmd
-    return [shutil.which(cmd[0], path=env.get("PATH")) or cmd[0], *cmd[1:]]
+    return [_which(program, env) or program, *args]
 
 
 def _run_default(
@@ -197,6 +243,7 @@ def _run_default(
     if result.returncode != 0:
         raise RuntimeError(
             f"Default build failed with exit code {result.returncode}"
+            + _no_compiler_hint(env)
         )
 
 
@@ -398,7 +445,7 @@ def run_build(
         print(f"just-buildit: running build command: {command}", flush=True)
         _print_env(env, ext_suffix)
 
-        env = _with_msvc(env)
+        env = _with_msvc(env, required=not os.environ.get("CC"))
         cmd = _on_path(shlex.split(command), env)
         try:
             result = subprocess.run(cmd, cwd=str(project_root), env=env)
@@ -454,7 +501,12 @@ def run_repair(
             return wheel_path
 
     program = shlex.split(repair_command)[0]
+    # A pip-installed uvx is beside this Python, whose folder of programs is
+    # often not on PATH: by default on Windows, and in a venv not activated.
+    found = program
     if not shutil.which(program):
+        found = shutil.which(program, path=sysconfig.get_path("scripts"))
+    if not found:
         how = "Install uv, which provides it:\n  pip install uv\n\n"
         raise RuntimeError(
             f"The wheel was built, but '{program}', which repairs it for "
@@ -496,7 +548,7 @@ def run_repair(
         )
         print(f"just-buildit: repairing wheel: {shlex.join(cmd)}", flush=True)
 
-        result = subprocess.run(cmd)
+        result = subprocess.run([found, *cmd[1:]])
         if result.returncode != 0:
             raise RuntimeError(
                 f"Wheel repair failed with exit code "

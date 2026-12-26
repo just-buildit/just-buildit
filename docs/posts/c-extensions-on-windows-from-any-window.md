@@ -53,7 +53,8 @@ ______________________________________________________________________
 
 ## Examples you can run anywhere
 
-The same commands work on Linux, macOS and Windows, with a C compiler:
+The same commands work on Linux, macOS and Windows, with a
+[C compiler](../examples.md#get-a-c-compiler):
 
 ```sh
 git clone https://github.com/just-buildit/just-buildit
