@@ -27,6 +27,9 @@ ______________________________________________________________________
 | :--------------------- | :-------------: | :-------------------------------------: | :----------------------------------------: |
 | `JUST_BUILDIT_LDFLAGS` | `-shared -fPIC` | `-dynamiclib -undefined dynamic_lookup` |                   `/LD`                    |
 | `JUST_BUILDIT_LIBS`    |    *(empty)*    |                *(empty)*                | `C:/Python314/libs/python314.lib` (a path) |
+| `JUST_BUILDIT_CC`      |      `cc`       |                  `cc`                   |                 `clang-cl`                 |
+
+`JUST_BUILDIT_CC` is `$CC` when you set it.
 
 `JUST_BUILDIT_LIBS` is only non-empty when a custom `command` is configured
 **and** the platform is Windows — where Python's import library
@@ -36,7 +39,9 @@ On Linux and macOS it is always empty; `JUST_BUILDIT_LDFLAGS` is sufficient.
 Windows builds use **clang-cl** against native CPython (the MSVC ABI), so the
 flags are MSVC's (`/LD`, `/Fe:`, `/Fo`), not gcc's. just-buildit removes the
 `.lib` and `.exp` files `/LD` leaves beside the extension, and any `.obj`,
-before packaging. MinGW / MSYS2 Python is no longer supported.
+before packaging. Your command also gets Visual Studio's developer environment,
+set up for the architecture of the Python being built for, so it runs from a
+plain window. MinGW / MSYS2 Python is no longer supported.
 
 !!! warning "Link order on Linux and macOS"
 

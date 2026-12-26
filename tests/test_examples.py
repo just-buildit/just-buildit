@@ -27,6 +27,27 @@ if str(SRC) not in sys.path:
 import just_buildit
 
 
+def _need(*tools: str) -> None:
+    """Skip the test when a tool is missing, or fail where CI promises it."""
+    missing = [t for t in tools if not shutil.which(t)]
+    if missing and os.environ.get("JB_EXAMPLES_REQUIRED"):
+        raise AssertionError(f"not installed: {', '.join(missing)}")
+    if missing:
+        raise unittest.SkipTest(f"not installed: {', '.join(missing)}")
+
+
+def _need_compiler() -> None:
+    """Skip the test when there is no C compiler.
+
+    Not on Windows: there just-buildit looks for Visual Studio itself, from a
+    window where no compiler is on PATH, and that is what is being tested.
+    """
+    if platform.system() == "Windows":
+        return
+    if not any(shutil.which(t) for t in ("cc", "gcc", "clang")):
+        raise unittest.SkipTest("no C compiler found")
+
+
 def _build_example(example_dir: Path, wheel_dir: Path) -> str:
     orig = os.getcwd()
     os.chdir(example_dir)
@@ -59,12 +80,7 @@ class TestMakeExample(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if (
-            not shutil.which("cc")
-            and not shutil.which("gcc")
-            and not shutil.which("clang")
-        ):
-            raise unittest.SkipTest("no C compiler found")
+        _need_compiler()
         cls._tmp = tempfile.mkdtemp(prefix="jb-make-")
         cls._wheel_dir = Path(cls._tmp) / "dist"
         cls._wheel_dir.mkdir()
@@ -92,15 +108,12 @@ class TestMakeExample(unittest.TestCase):
 
 
 class TestCMakeExample(unittest.TestCase):
-    """examples/cmake/ — CMake + Makefile build."""
+    """examples/cmake/ — CMake build."""
 
     @classmethod
     def setUpClass(cls):
-        missing = [t for t in ("cmake", "make") if not shutil.which(t)]
-        if missing:
-            raise unittest.SkipTest(
-                f"required tools not found: {', '.join(missing)}"
-            )
+        _need("cmake", "ninja")
+        _need_compiler()
         cls._tmp = tempfile.mkdtemp(prefix="jb-cmake-")
         cls._wheel_dir = Path(cls._tmp) / "dist"
         cls._wheel_dir.mkdir()
@@ -132,11 +145,8 @@ class TestMesonExample(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        missing = [t for t in ("meson", "make") if not shutil.which(t)]
-        if missing:
-            raise unittest.SkipTest(
-                f"required tools not found: {', '.join(missing)}"
-            )
+        _need("meson", "ninja")
+        _need_compiler()
         cls._tmp = tempfile.mkdtemp(prefix="jb-meson-")
         cls._wheel_dir = Path(cls._tmp) / "dist"
         cls._wheel_dir.mkdir()
@@ -168,14 +178,7 @@ class TestMixedExample(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not shutil.which("make"):
-            raise unittest.SkipTest("make not found")
-        if (
-            not shutil.which("cc")
-            and not shutil.which("gcc")
-            and not shutil.which("clang")
-        ):
-            raise unittest.SkipTest("no C compiler found")
+        _need_compiler()
         cls._tmp = tempfile.mkdtemp(prefix="jb-mixed-")
         cls._wheel_dir = Path(cls._tmp) / "dist"
         cls._wheel_dir.mkdir()
@@ -248,14 +251,7 @@ class TestNestedExample(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not shutil.which("make"):
-            raise unittest.SkipTest("make not found")
-        if (
-            not shutil.which("cc")
-            and not shutil.which("gcc")
-            and not shutil.which("clang")
-        ):
-            raise unittest.SkipTest("no C compiler found")
+        _need_compiler()
         cls._tmp = tempfile.mkdtemp(prefix="jb-nested-")
         cls._wheel_dir = Path(cls._tmp) / "dist"
         cls._wheel_dir.mkdir()
@@ -333,12 +329,7 @@ class TestJustMakeitExample(unittest.TestCase):
             raise unittest.SkipTest(
                 f"required tools not found: {', '.join(missing)}"
             )
-        if (
-            not shutil.which("cc")
-            and not shutil.which("gcc")
-            and not shutil.which("clang")
-        ):
-            raise unittest.SkipTest("no C compiler found")
+        _need_compiler()
 
         cls._tmp = tempfile.mkdtemp(prefix="jb-makeit-")
         cls._proj = Path(cls._tmp) / "my_dsp"
@@ -397,7 +388,7 @@ class TestClangClExample(unittest.TestCase):
     def setUpClass(cls):
         if platform.system() != "Windows":
             raise unittest.SkipTest("clang-cl example only runs on Windows")
-        missing = [t for t in ("make", "clang-cl") if not shutil.which(t)]
+        missing = [t for t in ("make",) if not shutil.which(t)]
         if missing:
             raise unittest.SkipTest(
                 f"required tools not found: {', '.join(missing)}"

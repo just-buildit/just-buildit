@@ -118,29 +118,24 @@ jobs:
     # Windows is clang-cl against native CPython (the MSVC ABI), the same
     # toolchain just-makeit and doppler build with. It replaced an MSYS2
     # UCRT64 / MinGW job. BINDING: it feeds `CI passed`.
-    name: test-windows (clang-cl)
+    name: test-windows (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.src == 'true' && needs.changes.outputs.code != 'false'
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
+    strategy:
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    # No CC, no CMAKE_GENERATOR and no MSVC environment, on purpose: that is
+    # the plain window a user has, and just-buildit does the rest.
     env:
-      CC: clang-cl
-      # What CMake itself reads, so examples/cmake's plain `cmake -B build`
-      # picks up clang-cl and Ninja.
-      CMAKE_GENERATOR: Ninja
+      JB_EXAMPLES_REQUIRED: "1"
     steps:
       - uses: actions/checkout@v6.0.2
-      # clang-cl drives the MSVC toolchain and needs its environment
-      # (INCLUDE / LIB / the linker). Vendored from canonical.
-      - name: MSVC developer environment (x64)
-        run: scripts/msvc-env.sh x64
       - uses: astral-sh/setup-uv@v8.1.0
         with:
           python-version: "3.12"
-      - run: uv run --no-project -p 3.12 python -m unittest tests.test_build tests.test_examples tests.test_cli -v
+      - run: uv run --no-project -p 3.12 --with cmake --with meson --with ninja python -m unittest tests.test_msvc tests.test_build tests.test_examples tests.test_cli -v
 
   # The one check main's ruleset requires -- and it did not exist. The rule
   # named `CI passed`, no job produced it, so `mergeable_state` was `blocked`

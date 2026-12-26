@@ -6,7 +6,9 @@
 #   JUST_BUILDIT_OUTPUT_DIR    = /tmp/just-buildit-xyz/output
 #   JUST_BUILDIT_EXT_SUFFIX    = .cpython-312-x86_64-linux-gnu.so
 
-CC      ?= cc
+ifeq ($(origin CC),default)
+CC      := $(JUST_BUILDIT_CC)
+endif
 CFLAGS  ?= -O2 -Wall
 
 SRC     := src/hello/hello.c

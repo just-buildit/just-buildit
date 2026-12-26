@@ -92,7 +92,7 @@ ______________________________________________________________________
 ## Requirements
 
 - Python 3.8+
-- A compiler (you already have one)
+- A C compiler ([how to get one](https://just-buildit.github.io/just-buildit/examples/#get-a-c-compiler))
 - `uv` for wheel repair (`uvx auditwheel` / `uvx delocate-wheel` / `uvx delvewheel`)
 
 ______________________________________________________________________

@@ -30,22 +30,19 @@ jobs:
       - run: uv run --no-project -p ${{ matrix.python-version }} python -m unittest tests.test_build tests.test_examples tests.test_cli tests.test_metadata -v
 
   test-windows:
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
+    strategy:
+      matrix:
+        os: [windows-latest, windows-11-arm]
     env:
-      CC: clang-cl
-      CMAKE_GENERATOR: Ninja
+      JB_EXAMPLES_REQUIRED: "1"
     steps:
       - uses: actions/checkout@v6.0.2
-      - name: MSVC developer environment (x64)
-        run: scripts/msvc-env.sh x64
       - uses: astral-sh/setup-uv@v8.1.0
         with:
           python-version: "3.12"
-      - run: uv run --no-project -p 3.12 python -m unittest tests.test_build tests.test_examples -v
+      - run: uv run --no-project -p 3.12 --with cmake --with meson --with ninja python -m unittest tests.test_msvc tests.test_build tests.test_examples tests.test_cli -v
 
   test-bazel:
     runs-on: ubuntu-latest

@@ -39,3 +39,4 @@ set_target_properties(add PROPERTIES
     OUTPUT_NAME "$ENV{JUST_BUILDIT_NAME}"
     SUFFIX      "$ENV{JUST_BUILDIT_EXT_SUFFIX}"
     PREFIX      "")
+install(TARGETS add LIBRARY DESTINATION .)
