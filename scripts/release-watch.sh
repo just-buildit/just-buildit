@@ -339,6 +339,17 @@ while true; do
             | select((.name|test("docker|manifest";"i"))|not)
             | "\(.name)\t\(.conclusion)"')
 
+  # A job whose environment requires a reviewer waits for a person, up to 30
+  # days, and this loop with it: say so, once, and where to approve it.
+  while IFS= read -r name; do
+    [ -z "$name" ] && continue
+    if [ -z "${SEEN[waiting:$name]:-}" ]; then
+      echo "  - $name: WAITING FOR YOUR APPROVAL:" \
+           "https://github.com/$REPO/actions/runs/$RUN"
+      SEEN[waiting:$name]=1
+    fi
+  done < <(echo "$J" | jq -r '.jobs[]|select(.status=="waiting")|.name')
+
   STATUS=$(echo "$J" | jq -r '.status')
   CONCL=$(echo "$J" | jq -r '.conclusion // ""')
 
