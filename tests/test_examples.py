@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -239,6 +240,67 @@ class TestMixedExample(unittest.TestCase):
         self.assertEqual(result, (7, 12))
         result = mod.add_and_multiply(0, 5)
         self.assertEqual(result, (5, 0))
+
+
+class TestMakefilesBuildTheSame(unittest.TestCase):
+    """cmake, meson, mixed and nested build with their Makefile too.
+
+    Each ships two builds: a script, which `pip install` runs, and a Makefile
+    for those who prefer make. Nothing else would run the second one.
+    """
+
+    def _build_with_make(self, example, command, module, *tools):
+        _need("make", *tools)
+        _need_compiler()
+        with (
+            tempfile.TemporaryDirectory(
+                prefix="jb-both-", ignore_cleanup_errors=True
+            )
+            if sys.version_info >= (3, 10)
+            else tempfile.TemporaryDirectory(prefix="jb-both-")
+        ) as tmp:
+            project = Path(tmp) / example
+            shutil.copytree(
+                EXAMPLES / example,
+                project,
+                ignore=shutil.ignore_patterns("_build"),
+            )
+            toml = project / "pyproject.toml"
+            text, n = re.subn(
+                r"(?m)^command = .*$",
+                f'command = "{command}"',
+                toml.read_text(encoding="utf-8"),
+            )
+            self.assertEqual(n, 1)
+            toml.write_text(text, encoding="utf-8")
+            dist = Path(tmp) / "dist"
+            dist.mkdir()
+            wheel = _build_example(project, dist)
+            made = set(zipfile.ZipFile(dist / wheel).namelist())
+            # Imported by a process of its own: Windows cannot delete the
+            # folder while this one has the extension loaded.
+            site = Path(tmp) / "site"
+            zipfile.ZipFile(dist / wheel).extractall(site)
+            subprocess.run(
+                [sys.executable, "-c", f"import {module}"],
+                env={**os.environ, "PYTHONPATH": str(site)},
+                check=True,
+            )
+        return made
+
+    def test_cmake(self):
+        self._build_with_make("cmake", "make pyext", "add", "cmake", "ninja")
+
+    def test_meson(self):
+        self._build_with_make("meson", "make pyext", "add", "meson", "ninja")
+
+    def test_mixed(self):
+        made = self._build_with_make("mixed", "make", "calc")
+        self.assertIn("calc/__init__.py", made)
+
+    def test_nested(self):
+        made = self._build_with_make("nested", "make", "imagelib")
+        self.assertIn("imagelib/codec/__init__.py", made)
 
 
 class TestBazelExample(unittest.TestCase):
