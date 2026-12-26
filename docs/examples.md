@@ -71,55 +71,13 @@ python -c "import add; print(add.add(1, 2))"
 **`pyproject.toml`**
 
 ```toml
-[build-system]
-requires = ["just-buildit"]
-build-backend = "just_buildit"
-
-[project]
-name = "add"
-version = "0.1.0"
-description = "just-buildit zero-config example — no Makefile, no command."
-requires-python = ">=3.8"
-
-[tool.just-buildit]
-repair = false
-# Zero-config means no build command — just-buildit finds src/add/add.c
-# and compiles it automatically. Repair is a separate distribution concern.
+--8<-- "examples/make/pyproject.toml"
 ```
 
 **`src/add/add.c`**
 
 ```c
-/*
- * add.c — zero-config just-buildit example.
- * No Makefile. No command. Just source.
- *
- * Exports: add.add(a, b) -> int
- */
-
-#define PY_SSIZE_T_CLEAN
-#include <Python.h>
-
-static PyObject *
-add_add(PyObject *self, PyObject *args)
-{
-    long a, b;
-    if (!PyArg_ParseTuple(args, "ll", &a, &b))
-        return NULL;
-    return PyLong_FromLong(a + b);
-}
-
-static PyMethodDef AddMethods[] = {
-    {"add", add_add, METH_VARARGS, "Add two integers."},
-    {NULL, NULL, 0, NULL}
-};
-
-static struct PyModuleDef addmodule = {
-    PyModuleDef_HEAD_INIT, "add", NULL, -1, AddMethods
-};
-
-PyMODINIT_FUNC
-PyInit_add(void) { return PyModule_Create(&addmodule); }
+--8<-- "examples/make/src/add/add.c"
 ```
 
 ______________________________________________________________________
@@ -144,31 +102,13 @@ python -c "import add; print(add.add(1, 2))"
 **`pyproject.toml`**
 
 ```toml
-[build-system]
-requires = ["just-buildit>=0.9.0"]
-build-backend = "just_buildit"
-
-[project]
-name = "add"
-version = "0.1.0"
-description = "just-buildit Makefile example."
-requires-python = ">=3.8"
-
-[tool.just-buildit]
-command = "make"
-repair = false
+--8<-- "examples/makefile/pyproject.toml"
 ```
 
 **`Makefile`**
 
 ```makefile
-# just-buildit runs `make` and fills in every JUST_BUILDIT_* name. The same
-# line builds with cc on Linux and macOS and with clang-cl on Windows.
-TARGET := $(JUST_BUILDIT_OUTPUT_DIR)/$(JUST_BUILDIT_NAME)$(JUST_BUILDIT_EXT_SUFFIX)
-
-$(TARGET): src/add/add.c
-	$(JUST_BUILDIT_CC) $(JUST_BUILDIT_LDFLAGS) -O2 \
-		-I$(JUST_BUILDIT_INCLUDE_DIR) $< -o $@ $(JUST_BUILDIT_LIBS)
+--8<-- "examples/makefile/Makefile"
 ```
 
 **`src/add/add.c`** — same as the zero-config example above.
@@ -189,123 +129,25 @@ python -c "import add; print(add.add(3, 4))"
 **`pyproject.toml`**
 
 ```toml
-[build-system]
-requires = ["just-buildit>=0.9.0", "cmake", "ninja"]
-build-backend = "just_buildit"
-
-[project]
-name = "add"
-version = "0.1.0"
-description = "just-buildit CMake example."
-requires-python = ">=3.8"
-
-[tool.just-buildit]
-command = "cmake -P build.cmake"
-repair = false
+--8<-- "examples/cmake/pyproject.toml"
 ```
 
 **`build.cmake`**
 
 ```cmake
-# Configure, build and install, on Linux, macOS and Windows alike. Run by
-# `cmake -P build.cmake`, so the build needs no make and no shell.
-
-# Start clean: an old _build remembers tools from a finished pip install.
-file(REMOVE_RECURSE _build)
-
-set(ENV{CC} "$ENV{JUST_BUILDIT_CC}")
-
-function(run)
-    execute_process(COMMAND ${CMAKE_COMMAND} ${ARGN} RESULT_VARIABLE failed)
-    if(failed)
-        message(FATAL_ERROR "cmake ${ARGN} failed")
-    endif()
-endfunction()
-
-run(-S . -B _build -G Ninja -DCMAKE_BUILD_TYPE=Release)
-run(--build _build)
-run(--install _build --prefix "$ENV{JUST_BUILDIT_OUTPUT_DIR}")
+--8<-- "examples/cmake/build.cmake"
 ```
 
 **`CMakeLists.txt`**
 
 ```cmake
-cmake_minimum_required(VERSION 3.15)
-project(add C)
-
-# Build for the interpreter just-buildit is building FOR, not whatever cmake
-# finds first. They differ whenever the build runs under a venv or a
-# uv-managed Python while a different python3 leads PATH -- and this example
-# forces SUFFIX from JUST_BUILDIT_EXT_SUFFIX below, so without this the file is
-# NAMED for the target ABI while being COMPILED against another one. That
-# succeeds, produces a plausible artifact, and fails at import.
-#
-# Measured on aarch64: cmake found /usr/include/python3.14 and wrote
-# add.cpython-312-aarch64-linux-gnu.so, exit 0.
-# `Python3_EXECUTABLE` alone is NOT enough, measured: with only that set,
-# `Development.Module` still searched the system and reported
-# /usr/include/python3.14 while the executable was a real 3.12. The component
-# looks for HEADERS, so it needs the header hint -- which just-buildit already
-# hands every build as JUST_BUILDIT_INCLUDE_DIR. Prefer being told over
-# searching better.
-#
-# file(TO_CMAKE_PATH) because on Windows these arrive as C:\a\_temp\...,
-# and a backslash in a CMake string is an escape: the mangled path names no
-# interpreter, and find_package quietly falls back to a different Python
-# (measured on windows-latest: found 3.14 while building for 3.12).
-if(DEFINED ENV{JUST_BUILDIT_PYTHON})
-    file(TO_CMAKE_PATH "$ENV{JUST_BUILDIT_PYTHON}" Python3_EXECUTABLE)
-endif()
-if(DEFINED ENV{JUST_BUILDIT_INCLUDE_DIR})
-    file(TO_CMAKE_PATH "$ENV{JUST_BUILDIT_INCLUDE_DIR}" Python3_INCLUDE_DIR)
-endif()
-# Windows only: JUST_BUILDIT_LIBS is the python3X.lib path (empty elsewhere),
-# and Development.Module wants the import library as well as the headers.
-# Without it the search falls through to whatever Python it finds first.
-if(NOT "$ENV{JUST_BUILDIT_LIBS}" STREQUAL "")
-    file(TO_CMAKE_PATH "$ENV{JUST_BUILDIT_LIBS}" Python3_LIBRARY)
-endif()
-find_package(Python3 COMPONENTS Development.Module REQUIRED)
-Python3_add_library(add MODULE src/add.c)
-set_target_properties(add PROPERTIES
-    OUTPUT_NAME "$ENV{JUST_BUILDIT_NAME}"
-    SUFFIX      "$ENV{JUST_BUILDIT_EXT_SUFFIX}"
-    PREFIX      "")
-install(TARGETS add LIBRARY DESTINATION .)
+--8<-- "examples/cmake/CMakeLists.txt"
 ```
 
 **`src/add.c`**
 
 ```c
-/*
- * add.c — just-buildit CMake example.
- *
- * Exports: add.add(a, b) -> int
- */
-
-#define PY_SSIZE_T_CLEAN
-#include <Python.h>
-
-static PyObject *
-add_add(PyObject *self, PyObject *args)
-{
-    long a, b;
-    if (!PyArg_ParseTuple(args, "ll", &a, &b))
-        return NULL;
-    return PyLong_FromLong(a + b);
-}
-
-static PyMethodDef AddMethods[] = {
-    {"add", add_add, METH_VARARGS, "Add two integers."},
-    {NULL, NULL, 0, NULL}
-};
-
-static struct PyModuleDef addmodule = {
-    PyModuleDef_HEAD_INIT, "add", NULL, -1, AddMethods
-};
-
-PyMODINIT_FUNC
-PyInit_add(void) { return PyModule_Create(&addmodule); }
+--8<-- "examples/cmake/src/add.c"
 ```
 
 **Prefer `make`?** The folder has a `Makefile` that does the same. Set
@@ -314,20 +156,7 @@ PyInit_add(void) { return PyModule_Create(&addmodule); }
 **`Makefile`**
 
 ```makefile
-# The same build as build.cmake, for those who prefer make. To use it, set
-# `command = "make pyext"` in pyproject.toml.
-export CC := $(JUST_BUILDIT_CC)
-
-# Start clean: an old _build remembers tools from a finished pip install.
-pyext: clean
-	cmake -S . -B _build -G Ninja -DCMAKE_BUILD_TYPE=Release
-	cmake --build _build
-	cmake --install _build --prefix $(JUST_BUILDIT_OUTPUT_DIR)
-
-clean:
-	cmake -E rm -rf _build
-
-.PHONY: pyext clean
+--8<-- "examples/cmake/Makefile"
 ```
 
 ______________________________________________________________________
@@ -346,76 +175,25 @@ python -c "import add; print(add.add(5, 6))"
 **`pyproject.toml`**
 
 ```toml
-[build-system]
-requires = ["just-buildit>=0.9.0", "meson", "ninja"]
-build-backend = "just_buildit"
-
-[project]
-name = "add"
-version = "0.1.0"
-description = "just-buildit Meson example."
-requires-python = ">=3.8"
-
-[tool.just-buildit]
-command = "python build_ext.py"
-repair = false
+--8<-- "examples/meson/pyproject.toml"
 ```
 
 **`build_ext.py`**
 
 ```python
-"""Build with Meson, then hand the extension to just-buildit."""
-
-import os
-import shutil
-import subprocess
-from pathlib import Path
-
-build = Path("_build")
-# Start clean: an old _build remembers tools from a finished pip install.
-shutil.rmtree(build, ignore_errors=True)
-
-subprocess.run(
-    [
-        "meson",
-        "setup",
-        str(build),
-        "-Dbuildtype=release",
-        f"-Dpython_path={os.environ['JUST_BUILDIT_PYTHON']}",
-    ],
-    check=True,
-    env={**os.environ, "CC": os.environ["JUST_BUILDIT_CC"]},
-)
-subprocess.run(["meson", "compile", "-C", str(build)], check=True)
-
-for ext in build.glob(f"*{os.environ['JUST_BUILDIT_EXT_SUFFIX']}"):
-    shutil.copy2(ext, os.environ["JUST_BUILDIT_OUTPUT_DIR"])
+--8<-- "examples/meson/build_ext.py"
 ```
 
 **`meson.build`**
 
 ```python
-project('add', 'c')
-# Build for the interpreter just-buildit is building FOR. `find_installation()`
-# with no argument takes whatever meson finds, which is a different Python
-# whenever the build runs under a venv or a uv-managed interpreter while
-# another python3 leads PATH. meson then builds a working extension with the
-# WRONG ABI suffix, the copy step below matches nothing, and the failure
-# surfaces as "Build produced no extension" -- pointing at the copy rather than
-# at the interpreter.
-#
-# meson.build cannot read the environment, so build_ext.py passes it through
-# this option. The default keeps the example runnable standalone.
-py = import('python').find_installation(get_option('python_path'))
-py.extension_module('add', 'src/add.c', install: false, build_by_default: true)
+--8<-- "examples/meson/meson.build"
 ```
 
 **`meson_options.txt`**
 
 ```python
-# Set by build_ext.py from JUST_BUILDIT_PYTHON; see meson.build.
-option('python_path', type: 'string', value: 'python3',
-       description: 'Interpreter to build the extension for')
+--8<-- "examples/meson/meson_options.txt"
 ```
 
 **`src/add.c`** — same as the CMake example above.
@@ -426,21 +204,7 @@ option('python_path', type: 'string', value: 'python3',
 **`Makefile`**
 
 ```makefile
-# The same build as build_ext.py, for those who prefer make. To use it, set
-# `command = "make pyext"` in pyproject.toml.
-export CC := $(JUST_BUILDIT_CC)
-
-# Start clean: an old _build remembers tools from a finished pip install.
-pyext: clean
-	meson setup _build -Dbuildtype=release \
-	    -Dpython_path="$${JUST_BUILDIT_PYTHON:-python3}"
-	meson compile -C _build
-	cp _build/*$(JUST_BUILDIT_EXT_SUFFIX) $(JUST_BUILDIT_OUTPUT_DIR)/
-
-clean:
-	rm -rf _build
-
-.PHONY: pyext clean
+--8<-- "examples/meson/Makefile"
 ```
 
 ______________________________________________________________________
@@ -470,121 +234,25 @@ src/calc/
 **`pyproject.toml`**
 
 ```toml
-[build-system]
-requires = ["just-buildit>=0.9.0"]
-build-backend = "just_buildit"
-
-[project]
-name = "calc"
-version = "0.1.0"
-description = "just-buildit mixed pure/platform example."
-requires-python = ">=3.8"
-
-[tool.just-buildit]
-command = "python build_ext.py"
-repair = false
+--8<-- "examples/mixed/pyproject.toml"
 ```
 
 **`build_ext.py`**
 
 ```python
-"""Compile every .c file under src/ into its own extension module.
-
-The same command works on Linux, macOS and Windows: just-buildit says which
-compiler, flags and file name to use.
-"""
-
-import os
-import shlex
-import shutil
-import subprocess
-from pathlib import Path
-
-src = Path("src")
-out = Path(os.environ["JUST_BUILDIT_OUTPUT_DIR"])
-
-# The Python files ship as they are, in the same folders.
-shutil.copytree(
-    src,
-    out,
-    ignore=shutil.ignore_patterns("*.c", "__pycache__"),
-    dirs_exist_ok=True,
-)
-
-for source in src.rglob("*.c"):
-    target = (out / source.relative_to(src)).with_suffix(
-        os.environ["JUST_BUILDIT_EXT_SUFFIX"]
-    )
-    subprocess.run(
-        [
-            *shlex.split(os.environ["JUST_BUILDIT_CC"]),
-            *shlex.split(os.environ["JUST_BUILDIT_LDFLAGS"]),
-            f"-I{os.environ['JUST_BUILDIT_INCLUDE_DIR']}",
-            str(source),
-            "-o",
-            str(target),
-            *shlex.split(os.environ["JUST_BUILDIT_LIBS"]),
-        ],
-        check=True,
-    )
+--8<-- "examples/mixed/build_ext.py"
 ```
 
 **`src/calc/__init__.py`**
 
 ```python
-from __future__ import annotations
-
-from calc._core import add, multiply
-
-
-def add_and_multiply(a: int, b: int) -> tuple[int, int]:
-    """Return (a+b, a*b)."""
-    return add(a, b), multiply(a, b)
+--8<-- "examples/mixed/src/calc/__init__.py"
 ```
 
 **`src/calc/_core.c`**
 
 ```c
-/*
- * _core.c — just-buildit mixed pure/platform example.
- *
- * Exports: calc._core.add(a, b) -> int
- *          calc._core.multiply(a, b) -> int
- */
-
-#define PY_SSIZE_T_CLEAN
-#include <Python.h>
-
-static PyObject *
-core_add(PyObject *self, PyObject *args)
-{
-    long a, b;
-    if (!PyArg_ParseTuple(args, "ll", &a, &b))
-        return NULL;
-    return PyLong_FromLong(a + b);
-}
-
-static PyObject *
-core_multiply(PyObject *self, PyObject *args)
-{
-    long a, b;
-    if (!PyArg_ParseTuple(args, "ll", &a, &b))
-        return NULL;
-    return PyLong_FromLong(a * b);
-}
-
-static PyMethodDef CoreMethods[] = {
-    {"add",      core_add,      METH_VARARGS, "Add two integers."},
-    {"multiply", core_multiply, METH_VARARGS, "Multiply two integers."},
-    {NULL, NULL, 0, NULL}
-};
-
-static struct PyModuleDef coremodule = {
-    PyModuleDef_HEAD_INIT, "_core", NULL, -1, CoreMethods
-};
-
-PyMODINIT_FUNC
-PyInit__core(void) { return PyModule_Create(&coremodule); }
+--8<-- "examples/mixed/src/calc/_core.c"
 ```
 
 **Prefer `make`?** The folder has a `Makefile` that does the same. Set
@@ -593,23 +261,7 @@ PyInit__core(void) { return PyModule_Create(&coremodule); }
 **`Makefile`**
 
 ```makefile
-# The same build as build_ext.py, for those who prefer make. To use it, set
-# `command = "make"` in pyproject.toml.
-EXT := $(JUST_BUILDIT_OUTPUT_DIR)/calc/_core$(JUST_BUILDIT_EXT_SUFFIX)
-
-all: $(EXT)
-	cp src/calc/__init__.py $(JUST_BUILDIT_OUTPUT_DIR)/calc/
-
-$(EXT):
-	mkdir -p $(JUST_BUILDIT_OUTPUT_DIR)/calc
-	$(JUST_BUILDIT_CC) $(JUST_BUILDIT_LDFLAGS) \
-		-I$(JUST_BUILDIT_INCLUDE_DIR) \
-		src/calc/_core.c \
-		-o $(EXT) \
-		$(JUST_BUILDIT_LIBS)
-
-clean:
-	rm -f src/calc/_core*.so src/calc/_core*.pyd
+--8<-- "examples/mixed/Makefile"
 ```
 
 ______________________________________________________________________
@@ -645,19 +297,7 @@ src/imagelib/
 **`pyproject.toml`**
 
 ```toml
-[build-system]
-requires = ["just-buildit>=0.9.0"]
-build-backend = "just_buildit"
-
-[project]
-name = "imagelib"
-version = "0.1.0"
-description = "just-buildit nested recursive package example."
-requires-python = ">=3.8"
-
-[tool.just-buildit]
-command = "python build_ext.py"
-repair = false
+--8<-- "examples/nested/pyproject.toml"
 ```
 
 **`build_ext.py`** — the same script as the mixed example above. It compiles
@@ -669,36 +309,7 @@ every `.c` file it finds, however deep.
 **`Makefile`**
 
 ```makefile
-# The same build as build_ext.py, for those who prefer make. To use it, set
-# `command = "make"` in pyproject.toml.
-OUT := $(JUST_BUILDIT_OUTPUT_DIR)
-EXT := $(JUST_BUILDIT_EXT_SUFFIX)
-CC_EXT = $(JUST_BUILDIT_CC) $(JUST_BUILDIT_LDFLAGS) -I$(JUST_BUILDIT_INCLUDE_DIR) $< -o $@ $(JUST_BUILDIT_LIBS)
-
-EXTS := \
-	$(OUT)/imagelib/filters/_blur$(EXT) \
-	$(OUT)/imagelib/codec/_encode$(EXT)
-
-PY := $(wildcard src/imagelib/*.py src/imagelib/*/*.py)
-
-all: $(EXTS) $(PY:src/%=$(OUT)/%)
-
-$(OUT)/%.py: src/%.py
-	mkdir -p $(@D)
-	cp $< $@
-
-$(OUT)/imagelib/filters/_blur$(EXT): src/imagelib/filters/_blur.c | $(OUT)/imagelib/filters
-	$(CC_EXT)
-
-$(OUT)/imagelib/codec/_encode$(EXT): src/imagelib/codec/_encode.c | $(OUT)/imagelib/codec
-	$(CC_EXT)
-
-$(OUT)/imagelib/filters $(OUT)/imagelib/codec:
-	mkdir -p $@
-
-clean:
-	rm -f src/imagelib/filters/_blur*.so src/imagelib/filters/_blur*.pyd
-	rm -f src/imagelib/codec/_encode*.so src/imagelib/codec/_encode*.pyd
+--8<-- "examples/nested/Makefile"
 ```
 
 ______________________________________________________________________
@@ -731,55 +342,13 @@ python -c "import add; print(add.add(1, 2))"
 **`pyproject.toml`**
 
 ```toml
-[build-system]
-requires = ["just-buildit"]
-build-backend = "just_buildit"
-
-[project]
-name = "add"
-version = "0.1.0"
-description = "just-buildit Windows clang-cl example."
-requires-python = ">=3.8"
-
-[tool.just-buildit]
-command = "make"
-repair = false
+--8<-- "examples/clang-cl/pyproject.toml"
 ```
 
 **`Makefile`**
 
 ```makefile
-# Windows: clang-cl against native CPython (the MSVC ABI). Run it from an
-# environment where clang-cl can find the MSVC toolchain (a Developer
-# Command Prompt, or scripts/msvc-env.sh on a CI runner).
-#
-# make's built-in CC is `cc`, which is not on a Windows PATH; an environment
-# CC still wins, so only the built-in default is replaced.
-ifeq ($(origin CC),default)
-CC := clang-cl
-endif
-
-TARGET := $(JUST_BUILDIT_OUTPUT_DIR)/add$(JUST_BUILDIT_EXT_SUFFIX)
-OBJDIR := build
-
-all: $(TARGET)
-
-# clang-cl takes MSVC's spellings: /LD builds a DLL (JUST_BUILDIT_LDFLAGS),
-# /Fe: names the output and /Fo the object directory. JUST_BUILDIT_LIBS is
-# the path to python3X.lib; it is an ordinary input file, so it goes after
-# the sources. /LD also writes add*.lib and add*.exp beside the output;
-# just-buildit removes those before packaging, so they need no handling here.
-$(TARGET):
-	mkdir -p $(OBJDIR)
-	$(CC) $(JUST_BUILDIT_LDFLAGS) \
-		-I$(JUST_BUILDIT_INCLUDE_DIR) \
-		src/add/add.c \
-		/Fo$(OBJDIR)/ \
-		/Fe:$(TARGET) \
-		$(JUST_BUILDIT_LIBS)
-
-clean:
-	rm -rf $(OBJDIR) src/add/add*.pyd
+--8<-- "examples/clang-cl/Makefile"
 ```
 
 **`src/add/add.c`** — same as the zero-config example above.
@@ -814,101 +383,25 @@ python -c "import greeter; print(greeter.greet('world'))"
 **`pyproject.toml`**
 
 ```toml
-[build-system]
-requires = ["just-buildit"]
-build-backend = "just_buildit"
-
-[project]
-name = "greeter"
-version = "0.1.0"
-description = "just-buildit Bazel example."
-requires-python = ">=3.8"
-
-[tool.just-buildit]
-command = "python build_ext.py"
-repair = false
+--8<-- "examples/bazel/pyproject.toml"
 ```
 
 **`build_ext.py`**
 
 ```python
-import os
-import shutil
-import subprocess
-from pathlib import Path
-
-out = Path(os.environ["JUST_BUILDIT_OUTPUT_DIR"])
-name = os.environ["JUST_BUILDIT_NAME"]
-ext_suffix = os.environ["JUST_BUILDIT_EXT_SUFFIX"]
-
-cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang") or "cc"
-
-subprocess.run(
-    [
-        "bazel", "build", "//:greeter_so",
-        f"--action_env=CC={cc}",
-        f"--action_env=JUST_BUILDIT_INCLUDE_DIR={os.environ['JUST_BUILDIT_INCLUDE_DIR']}",
-        f"--action_env=JUST_BUILDIT_LDFLAGS={os.environ['JUST_BUILDIT_LDFLAGS']}",
-        f"--action_env=JUST_BUILDIT_LIBS={os.environ.get('JUST_BUILDIT_LIBS', '')}",
-    ],
-    check=True,
-)
-
-shutil.copy2("bazel-bin/greeter.so", out / (name + ext_suffix))
+--8<-- "examples/bazel/build_ext.py"
 ```
 
 **`BUILD.bazel`**
 
 ```python
-genrule(
-    name = "greeter_so",
-    srcs = ["src/greeter.c"],
-    outs = ["greeter.so"],
-    cmd = """
-        $$CC $$JUST_BUILDIT_LDFLAGS \
-            -I$$JUST_BUILDIT_INCLUDE_DIR \
-            $(location src/greeter.c) \
-            -o $@ \
-            $$JUST_BUILDIT_LIBS
-    """,
-)
+--8<-- "examples/bazel/BUILD.bazel"
 ```
 
 **`src/greeter.c`**
 
 ```c
-/*
- * greeter.c — just-buildit Bazel example.
- *
- * Exports: greeter.greet(name) -> str
- */
-
-#define PY_SSIZE_T_CLEAN
-#include <Python.h>
-#include <stdio.h>
-
-static PyObject *
-greeter_greet(PyObject *self, PyObject *args)
-{
-    const char *name;
-    if (!PyArg_ParseTuple(args, "s", &name))
-        return NULL;
-    char buf[256];
-    snprintf(buf, sizeof(buf), "Hello, %s!", name);
-    return PyUnicode_FromString(buf);
-}
-
-static PyMethodDef GreeterMethods[] = {
-    {"greet", greeter_greet, METH_VARARGS, "Greet by name."},
-    {NULL, NULL, 0, NULL}
-};
-
-static struct PyModuleDef greetermodule = {
-    PyModuleDef_HEAD_INIT, "greeter", NULL, -1, GreeterMethods
-};
-
-PyMODINIT_FUNC
-PyInit_greeter(void) { return PyModule_Create(&greetermodule); }
+--8<-- "examples/bazel/src/greeter.c"
 ```
 
 For pre-built `.so` files from a Bazel C++ rule (e.g. nanobind), the same
