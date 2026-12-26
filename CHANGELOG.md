@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Added
+
+- **`JUST_BUILDIT_CC`**, the C compiler to use: `$CC`, else `clang-cl` on
+    Windows and `cc` elsewhere. One build script can now serve every platform.
+
+### Fixed
+
+- **Builds work from a plain Windows window.** `clang-cl` and the headers it
+    needs were found only in a Developer PowerShell; in any other window every
+    build ended in `The system cannot find the file specified`. just-buildit now
+    loads Visual Studio's environment itself, for the architecture of the Python
+    it builds for, so an ARM64 Python gets an ARM64 extension. When no compiler is
+    installed, the error names the command that installs one.
+- **A window set up for another architecture is refused** before the build. It
+    used to build an extension that Python then could not load.
+- **The examples need no `make`, except `clang-cl`,** and `cmake`, `meson`,
+    `mixed` and `nested` build on Windows with the same command as elsewhere.
+
 ## [0.8.0] — 2026-12-18
 
 ### Fixed

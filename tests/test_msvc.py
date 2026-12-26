@@ -1,0 +1,129 @@
+"""
+Unit tests for just_buildit._msvc and its use in _build -- simulated, so they
+run on every OS. The real thing runs in CI's test-windows, in a window where
+nothing is set up.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SRC = Path(__file__).parent.parent / "src"
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
+
+from just_buildit import _build, _msvc
+
+
+def _done(stdout, returncode=0):
+    return subprocess.CompletedProcess([], returncode, stdout)
+
+
+def _set_output(**variables):
+    text = "".join(f"{k}={v}\r\n" for k, v in variables.items())
+    return ("=C:=C:\\x\r\n" + text).encode("utf-16-le")
+
+
+class TestEnvironment(unittest.TestCase):
+    BAT = Path("vcvarsall.bat")
+
+    def _load(self, tag, env, result=None, bat=BAT):
+        with mock.patch.object(
+            _msvc, "_vcvarsall", return_value=bat
+        ) as find, mock.patch.object(
+            _msvc.subprocess, "run", return_value=result
+        ) as run:
+            found = _msvc.environment(tag, env)
+        return found, find, run
+
+    def test_loads_for_the_architecture_of_the_python(self):
+        for tag, arch in (("win-amd64", "x64"), ("win-arm64", "arm64")):
+            with self.subTest(tag):
+                out = _set_output(VSCMD_ARG_TGT_ARCH=arch, Path="C:\\vs")
+                found, find, run = self._load(tag, {}, _done(out))
+                find.assert_called_once_with(arch)
+                self.assertIn(f'vcvarsall.bat" {arch} ', run.call_args[0][0])
+                self.assertEqual(
+                    found, {"VSCMD_ARG_TGT_ARCH": arch, "PATH": "C:\\vs"}
+                )
+
+    def test_a_loaded_environment_is_left_alone(self):
+        env = {"VSCMD_ARG_TGT_ARCH": "ARM64"}
+        found, find, _ = self._load("win-arm64", env)
+        self.assertEqual(found, {})
+        find.assert_not_called()
+
+    def test_a_window_for_another_architecture_is_refused(self):
+        env = {"VSCMD_ARG_TGT_ARCH": "x64"}
+        with self.assertRaisesRegex(RuntimeError, "builds for x64.*is arm64"):
+            self._load("win-arm64", env)
+
+    def test_no_visual_studio_is_none(self):
+        self.assertIsNone(self._load("win-arm64", {}, bat=None)[0])
+
+    def test_vcvarsall_is_not_believed_without_the_readback(self):
+        for result in (
+            _done(_set_output(Path="x")),
+            _done(_set_output(VSCMD_ARG_TGT_ARCH="x64")),
+            _done(_set_output(VSCMD_ARG_TGT_ARCH="arm64"), 1),
+        ):
+            with self.subTest(result), self.assertRaises(RuntimeError):
+                self._load("win-arm64", {}, result)
+
+    def test_vswhere_is_asked_for_that_architectures_tools(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(
+            _msvc.os.environ, {"PROGRAMFILES(X86)": d}
+        ), mock.patch.object(
+            _msvc.subprocess, "run", return_value=_done("")
+        ) as run:
+            self.assertIsNone(_msvc._vcvarsall("arm64"))
+            run.assert_not_called()
+            exe = Path(
+                d, "Microsoft Visual Studio", "Installer", "vswhere.exe"
+            )
+            exe.parent.mkdir(parents=True)
+            exe.touch()
+            self.assertIsNone(_msvc._vcvarsall("arm64"))
+            self.assertIn(_msvc._TOOLS["arm64"], run.call_args[0][0])
+
+
+class TestBuildOnWindows(unittest.TestCase):
+    def _windows(self):
+        return mock.patch.object(
+            _build.platform, "system", return_value="Windows"
+        )
+
+    def test_the_program_is_looked_up_on_the_loaded_path(self):
+        with self._windows(), mock.patch.object(
+            _build.shutil, "which", return_value="C:/vs/clang-cl.exe"
+        ) as which:
+            cmd = _build._on_path(["clang-cl", "/LD"], {"PATH": "C:/vs"})
+        which.assert_called_once_with("clang-cl", path="C:/vs")
+        self.assertEqual(cmd, ["C:/vs/clang-cl.exe", "/LD"])
+
+    def test_no_compiler_says_what_to_install(self):
+        with self._windows(), mock.patch.object(
+            _build.shutil, "which", return_value=None
+        ), mock.patch.object(
+            _build.sysconfig, "get_platform", return_value="win-arm64"
+        ), self.assertRaisesRegex(
+            RuntimeError, "winget install .*VC.Tools.ARM64"
+        ):
+            _build._run_default(["clang-cl"], Path(), {})
+
+    def test_other_systems_are_left_alone(self):
+        env = {"PATH": "/bin"}
+        with mock.patch.object(
+            _build.platform, "system", return_value="Linux"
+        ):
+            self.assertIs(_build._with_msvc(env), env)
+            self.assertEqual(_build._on_path(["make"], env), ["make"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

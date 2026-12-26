@@ -663,7 +663,8 @@ class TestErrorHandling(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="jb-test-") as tmp:
             (Path(tmp) / "pyproject.toml").write_text(
                 '[project]\nname = "foo"\nversion = "0.1.0"\n'
-                '[tool.just-buildit]\ncommand = "true"\nrepair = false\n'
+                '[tool.just-buildit]\ncommand = "python -c pass"\n'
+                "repair = false\n"
             )
             orig = os.getcwd()
             os.chdir(tmp)

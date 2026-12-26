@@ -7,7 +7,7 @@ project('add', 'c')
 # surfaces as "Build produced no extension" -- pointing at the copy rather than
 # at the interpreter.
 #
-# meson.build cannot read the environment, so the Makefile passes it through
+# meson.build cannot read the environment, so build_ext.py passes it through
 # this option. The default keeps the example runnable standalone.
 py = import('python').find_installation(get_option('python_path'))
 py.extension_module('add', 'src/add.c', install: false, build_by_default: true)

@@ -16,6 +16,10 @@ Environment variables set for the build command:
                              (e.g. .cpython-312-x86_64-linux-gnu.so)
   JUST_BUILDIT_LDFLAGS       platform link flags (before sources)
   JUST_BUILDIT_LIBS          Python import library (Windows only; clang-cl)
+  JUST_BUILDIT_CC            the C compiler: $CC, else clang-cl on Windows, cc
+
+On Windows the command also gets Visual Studio's developer environment, set
+up for the architecture of the Python being built for (see _msvc.py).
 """
 
 from __future__ import annotations
@@ -30,6 +34,8 @@ import sysconfig
 import tempfile
 from pathlib import Path
 from typing import Literal
+
+from . import _msvc
 
 _REPAIR_COMMANDS = {
     "Linux": "uvx auditwheel repair",
@@ -107,6 +113,18 @@ def _cc() -> str:
 _WINDOWS_BYPRODUCTS = ("*.exp", "*.obj")
 
 
+def _with_msvc(env: dict[str, str]) -> dict[str, str]:
+    """Return `env` with Visual Studio's developer environment on Windows.
+
+    Unchanged elsewhere, and where no Visual Studio is installed: a command
+    may bring its own compiler, and the zero-config build says what is
+    missing when it finds no clang-cl.
+    """
+    if platform.system() != "Windows":
+        return env
+    return {**env, **(_msvc.environment(sysconfig.get_platform(), env) or {})}
+
+
 def _drop_windows_byproducts(output_dir: Path, ext_suffix: str) -> None:
     """Remove the files a clang-cl/MSVC DLL link leaves in ``output_dir``.
 
@@ -125,10 +143,27 @@ def _drop_windows_byproducts(output_dir: Path, ext_suffix: str) -> None:
             f.unlink()
 
 
-def _run_default(cmd: list[str], project_root: Path) -> None:
+def _on_path(cmd: list[str], env: dict[str, str]) -> list[str]:
+    """Return `cmd` with its program looked up on `env`'s PATH.
+
+    Windows looks a program up on the PATH of the process that starts it,
+    not on the one it is given, so a compiler that only the developer
+    environment knows would not be found.
+    """
+    if platform.system() != "Windows":
+        return cmd
+    return [shutil.which(cmd[0], path=env.get("PATH")) or cmd[0], *cmd[1:]]
+
+
+def _run_default(
+    cmd: list[str], project_root: Path, env: dict[str, str]
+) -> None:
     """Run the zero-config compile command, failing loudly."""
     print(f"just-buildit: default build: {shlex.join(cmd)}", flush=True)
-    result = subprocess.run(cmd, cwd=str(project_root))
+    cmd = _on_path(cmd, env)
+    if platform.system() == "Windows" and not shutil.which(cmd[0]):
+        raise RuntimeError(_msvc.missing(sysconfig.get_platform()))
+    result = subprocess.run(cmd, cwd=str(project_root), env=env)
     if result.returncode != 0:
         raise RuntimeError(
             f"Default build failed with exit code {result.returncode}"
@@ -143,6 +178,7 @@ def _default_build(
     project_root: Path,
     include_dir: str,
     ext_suffix: str,
+    env: dict[str, str],
     pure: bool = False,
 ) -> bool:
     """Compile all *.c files from src/{package}/; copy the rest verbatim.
@@ -183,7 +219,7 @@ def _default_build(
                     f"/Fe:{output}",
                     *py_libs,
                 ]
-                _run_default(cmd, project_root)
+                _run_default(cmd, project_root, _with_msvc(env))
         else:
             cmd = [
                 _cc(),
@@ -195,7 +231,7 @@ def _default_build(
                 str(output),
                 *py_libs,
             ]
-            _run_default(cmd, project_root)
+            _run_default(cmd, project_root, _with_msvc(env))
     elif pure:
         print(
             f"just-buildit: pure-Python package — copying "
@@ -256,6 +292,7 @@ def _make_env(*, name: str, output_dir: Path) -> tuple[dict[str, str], str]:
             "JUST_BUILDIT_EXT_SUFFIX": ext_suffix,
             "JUST_BUILDIT_LDFLAGS": " ".join(_ldflags()),
             "JUST_BUILDIT_LIBS": "",
+            "JUST_BUILDIT_CC": _cc(),
         }
     )
     return env, ext_suffix
@@ -282,6 +319,7 @@ def _print_env(env: dict[str, str], ext_suffix: str) -> None:
         f"  JUST_BUILDIT_LDFLAGS     = {env['JUST_BUILDIT_LDFLAGS']}",
         flush=True,
     )
+    print(f"  JUST_BUILDIT_CC          = {env['JUST_BUILDIT_CC']}", flush=True)
     if env["JUST_BUILDIT_LIBS"]:
         print(
             f"  JUST_BUILDIT_LIBS        = {env['JUST_BUILDIT_LIBS']}",
@@ -320,6 +358,7 @@ def run_build(
             project_root=project_root,
             include_dir=include_dir,
             ext_suffix=ext_suffix,
+            env=env,
             pure=pure,
         )
     else:
@@ -329,8 +368,9 @@ def run_build(
         print(f"just-buildit: running build command: {command}", flush=True)
         _print_env(env, ext_suffix)
 
+        env = _with_msvc(env)
         result = subprocess.run(
-            shlex.split(command),
+            _on_path(shlex.split(command), env),
             cwd=str(project_root),
             env=env,
         )

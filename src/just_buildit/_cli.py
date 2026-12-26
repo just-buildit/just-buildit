@@ -171,6 +171,7 @@ def _inspect() -> None:
         print("    JUST_BUILDIT_OUTPUT_DIR  = <tempdir>/output")
         print(f"    JUST_BUILDIT_EXT_SUFFIX  = {ext_suffix}")
         print(f"    JUST_BUILDIT_LDFLAGS     = {ldflags}")
+        print(f"    JUST_BUILDIT_CC          = {_build._cc()}")
         if libs:
             print(f"    JUST_BUILDIT_LIBS        = {libs}")
     print()

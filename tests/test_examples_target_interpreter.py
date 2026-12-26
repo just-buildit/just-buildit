@@ -45,6 +45,8 @@ _BUILD_FILES = (
     "CMakeLists.txt",
     "meson.build",
     "Makefile",
+    "build.cmake",
+    "build_ext.py",
     "BUILD",
     "BUILD.bazel",
     "setup.py",
@@ -106,8 +108,8 @@ class TestExamplesTargetTheGivenInterpreter(unittest.TestCase):
         the search silently answers a different question.
 
         Judged per EXAMPLE, not per file. meson is why: `meson.build` cannot
-        read the environment, so it takes `get_option('python_path')` and the
-        Makefile beside it passes `JUST_BUILDIT_PYTHON` through. Reading each
+        read the environment, so it takes `get_option('python_path')` and
+        `build_ext.py` passes `JUST_BUILDIT_PYTHON` through. Reading each
         file alone called that a violation when the contract is honoured --
         just across two files, which is the only way meson can honour it.
         """

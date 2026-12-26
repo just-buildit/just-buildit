@@ -1,5 +1,5 @@
 [build-system]
-requires = ["just-buildit"]
+requires = ["just-buildit>=0.9.0"]
 build-backend = "just_buildit"
 
 [project]
@@ -9,5 +9,5 @@ description = "just-buildit nested recursive package example."
 requires-python = ">=3.8"
 
 [tool.just-buildit]
-command = "make"
+command = "python build_ext.py"
 repair = false

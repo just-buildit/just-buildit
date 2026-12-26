@@ -1,19 +1,56 @@
 # Examples
 
-Each example below corresponds to a runnable directory in the repository.
-Clone the repo and `pip install` the example directly to try it:
+Each example below is a folder in the repository. You need Python and a C
+compiler, then the same commands work everywhere:
 
 ```sh
 git clone https://github.com/just-buildit/just-buildit
 cd just-buildit
-pip install ./examples/make      # zero-config
-pip install ./examples/cmake
-pip install ./examples/meson
-pip install ./examples/mixed
-pip install ./examples/nested
-pip install ./examples/clang-cl  # Windows only (clang-cl)
-pip install ./examples/bazel     # requires Bazel
+pip install ./examples/make
+python -c "import add; print(add.add(1, 2))"
 ```
+
+Every example installs this way: `make` (zero config), `cmake`, `meson`,
+`mixed`, `nested`, and `bazel`, which needs Bazel and does not build on Windows
+yet.
+
+## Get a C compiler
+
+### Linux
+
+You probably have one. If not, on Debian or Ubuntu:
+
+```sh
+sudo apt install build-essential
+```
+
+### macOS
+
+```sh
+xcode-select --install
+```
+
+### Windows
+
+Run the line for your Python, once. It installs Microsoft's Build Tools with
+the clang-cl compiler, several gigabytes.
+
+Most PCs (x64):
+
+```powershell
+winget install Microsoft.VisualStudio.BuildTools --override "--passive --wait --includeRecommended --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.Llvm.Clang --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64"
+```
+
+Windows on ARM (ARM64):
+
+```powershell
+winget install Microsoft.VisualStudio.BuildTools --override "--passive --wait --includeRecommended --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.Llvm.Clang --add Microsoft.VisualStudio.Component.VC.Tools.ARM64"
+```
+
+Then any window works, PowerShell or Command Prompt. just-buildit finds the
+compiler and sets it up for your Python's architecture; there is no Developer
+PowerShell to open. If Visual Studio or the Build Tools are installed already,
+add *C++ Clang Compiler for Windows* in the Visual Studio Installer instead.
 
 ______________________________________________________________________
 
@@ -22,7 +59,7 @@ ______________________________________________________________________
 No build command needed — just-buildit discovers `src/add/add.c` and
 compiles it automatically.
 
-**Requires:** C compiler (`cc`, `gcc`, or `clang`) on `$PATH`
+**Requires:** a C compiler
 
 [Browse `examples/make/`](https://github.com/just-buildit/just-buildit/tree/main/examples/make)
 
@@ -89,7 +126,7 @@ ______________________________________________________________________
 
 ## CMake
 
-**Requires:** `cmake`, `make`, C compiler
+**Requires:** a C compiler. `pip` fetches CMake and Ninja for the build.
 
 [Browse `examples/cmake/`](https://github.com/just-buildit/just-buildit/tree/main/examples/cmake)
 
@@ -102,7 +139,7 @@ python -c "import add; print(add.add(3, 4))"
 
 ```toml
 [build-system]
-requires = ["just-buildit"]
+requires = ["just-buildit>=0.9.0", "cmake", "ninja"]
 build-backend = "just_buildit"
 
 [project]
@@ -112,21 +149,31 @@ description = "just-buildit CMake example."
 requires-python = ">=3.8"
 
 [tool.just-buildit]
-command = "make pyext"
+command = "cmake -P build.cmake"
 repair = false
 ```
 
-**`Makefile`**
+**`build.cmake`**
 
-```makefile
-pyext:
-	cmake -S . -B _build -DCMAKE_BUILD_TYPE=Release
-	cmake --build _build
-	find _build -name "*$(JUST_BUILDIT_EXT_SUFFIX)" \
-		-exec cp {} $(JUST_BUILDIT_OUTPUT_DIR)/ \;
+```cmake
+# Configure, build and install, on Linux, macOS and Windows alike. Run by
+# `cmake -P build.cmake`, so the build needs no make and no shell.
 
-clean:
-	rm -rf _build
+# Start clean: an old _build remembers tools from a finished pip install.
+file(REMOVE_RECURSE _build)
+
+set(ENV{CC} "$ENV{JUST_BUILDIT_CC}")
+
+function(run)
+    execute_process(COMMAND ${CMAKE_COMMAND} ${ARGN} RESULT_VARIABLE failed)
+    if(failed)
+        message(FATAL_ERROR "cmake ${ARGN} failed")
+    endif()
+endfunction()
+
+run(-S . -B _build -G Ninja -DCMAKE_BUILD_TYPE=Release)
+run(--build _build)
+run(--install _build --prefix "$ENV{JUST_BUILDIT_OUTPUT_DIR}")
 ```
 
 **`CMakeLists.txt`**
@@ -136,13 +183,36 @@ cmake_minimum_required(VERSION 3.15)
 project(add C)
 
 # Build for the interpreter just-buildit is building FOR, not whatever cmake
-# finds first. `Development.Module` searches for HEADERS, so setting
-# Python3_EXECUTABLE alone is not enough -- it needs the header hint.
+# finds first. They differ whenever the build runs under a venv or a
+# uv-managed Python while a different python3 leads PATH -- and this example
+# forces SUFFIX from JUST_BUILDIT_EXT_SUFFIX below, so without this the file is
+# NAMED for the target ABI while being COMPILED against another one. That
+# succeeds, produces a plausible artifact, and fails at import.
+#
+# Measured on aarch64: cmake found /usr/include/python3.14 and wrote
+# add.cpython-312-aarch64-linux-gnu.so, exit 0.
+# `Python3_EXECUTABLE` alone is NOT enough, measured: with only that set,
+# `Development.Module` still searched the system and reported
+# /usr/include/python3.14 while the executable was a real 3.12. The component
+# looks for HEADERS, so it needs the header hint -- which just-buildit already
+# hands every build as JUST_BUILDIT_INCLUDE_DIR. Prefer being told over
+# searching better.
+#
+# file(TO_CMAKE_PATH) because on Windows these arrive as C:\a\_temp\...,
+# and a backslash in a CMake string is an escape: the mangled path names no
+# interpreter, and find_package quietly falls back to a different Python
+# (measured on windows-latest: found 3.14 while building for 3.12).
 if(DEFINED ENV{JUST_BUILDIT_PYTHON})
-    set(Python3_EXECUTABLE "$ENV{JUST_BUILDIT_PYTHON}")
+    file(TO_CMAKE_PATH "$ENV{JUST_BUILDIT_PYTHON}" Python3_EXECUTABLE)
 endif()
 if(DEFINED ENV{JUST_BUILDIT_INCLUDE_DIR})
-    set(Python3_INCLUDE_DIR "$ENV{JUST_BUILDIT_INCLUDE_DIR}")
+    file(TO_CMAKE_PATH "$ENV{JUST_BUILDIT_INCLUDE_DIR}" Python3_INCLUDE_DIR)
+endif()
+# Windows only: JUST_BUILDIT_LIBS is the python3X.lib path (empty elsewhere),
+# and Development.Module wants the import library as well as the headers.
+# Without it the search falls through to whatever Python it finds first.
+if(NOT "$ENV{JUST_BUILDIT_LIBS}" STREQUAL "")
+    file(TO_CMAKE_PATH "$ENV{JUST_BUILDIT_LIBS}" Python3_LIBRARY)
 endif()
 find_package(Python3 COMPONENTS Development.Module REQUIRED)
 Python3_add_library(add MODULE src/add.c)
@@ -150,6 +220,7 @@ set_target_properties(add PROPERTIES
     OUTPUT_NAME "$ENV{JUST_BUILDIT_NAME}"
     SUFFIX      "$ENV{JUST_BUILDIT_EXT_SUFFIX}"
     PREFIX      "")
+install(TARGETS add LIBRARY DESTINATION .)
 ```
 
 **`src/add.c`**
@@ -190,7 +261,7 @@ ______________________________________________________________________
 
 ## Meson
 
-**Requires:** `meson`, `ninja`, `make`, C compiler
+**Requires:** a C compiler. `pip` fetches Meson and Ninja for the build.
 
 [Browse `examples/meson/`](https://github.com/just-buildit/just-buildit/tree/main/examples/meson)
 
@@ -203,7 +274,7 @@ python -c "import add; print(add.add(5, 6))"
 
 ```toml
 [build-system]
-requires = ["just-buildit"]
+requires = ["just-buildit>=0.9.0", "meson", "ninja"]
 build-backend = "just_buildit"
 
 [project]
@@ -213,32 +284,55 @@ description = "just-buildit Meson example."
 requires-python = ">=3.8"
 
 [tool.just-buildit]
-command = "make pyext"
+command = "python build_ext.py"
 repair = false
 ```
 
-**`Makefile`**
+**`build_ext.py`**
 
-```makefile
-pyext:
-	meson setup _build --wipe -Dbuildtype=release \
-	    -Dpython_path="$${JUST_BUILDIT_PYTHON:-python3}"
-	meson compile -C _build
-	find _build -name "*$(JUST_BUILDIT_EXT_SUFFIX)" \
-		-exec cp {} $(JUST_BUILDIT_OUTPUT_DIR)/ \;
+```python
+"""Build with Meson, then hand the extension to just-buildit."""
 
-clean:
-	rm -rf _build
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+build = Path("_build")
+# Start clean: an old _build remembers tools from a finished pip install.
+shutil.rmtree(build, ignore_errors=True)
+
+subprocess.run(
+    [
+        "meson",
+        "setup",
+        str(build),
+        "-Dbuildtype=release",
+        f"-Dpython_path={os.environ['JUST_BUILDIT_PYTHON']}",
+    ],
+    check=True,
+    env={**os.environ, "CC": os.environ["JUST_BUILDIT_CC"]},
+)
+subprocess.run(["meson", "compile", "-C", str(build)], check=True)
+
+for ext in build.glob(f"*{os.environ['JUST_BUILDIT_EXT_SUFFIX']}"):
+    shutil.copy2(ext, os.environ["JUST_BUILDIT_OUTPUT_DIR"])
 ```
 
 **`meson.build`**
 
 ```python
 project('add', 'c')
-# `find_installation()` with no argument takes whatever meson finds, which is
-# a different Python whenever the build runs under a venv while another
-# python3 leads PATH. meson.build cannot read the environment, so the
-# Makefile passes the interpreter through this option.
+# Build for the interpreter just-buildit is building FOR. `find_installation()`
+# with no argument takes whatever meson finds, which is a different Python
+# whenever the build runs under a venv or a uv-managed interpreter while
+# another python3 leads PATH. meson then builds a working extension with the
+# WRONG ABI suffix, the copy step below matches nothing, and the failure
+# surfaces as "Build produced no extension" -- pointing at the copy rather than
+# at the interpreter.
+#
+# meson.build cannot read the environment, so build_ext.py passes it through
+# this option. The default keeps the example runnable standalone.
 py = import('python').find_installation(get_option('python_path'))
 py.extension_module('add', 'src/add.c', install: false, build_by_default: true)
 ```
@@ -246,7 +340,7 @@ py.extension_module('add', 'src/add.c', install: false, build_by_default: true)
 **`meson_options.txt`**
 
 ```python
-# Set by the Makefile from JUST_BUILDIT_PYTHON; see meson.build.
+# Set by build_ext.py from JUST_BUILDIT_PYTHON; see meson.build.
 option('python_path', type: 'string', value: 'python3',
        description: 'Interpreter to build the extension for')
 ```
@@ -260,7 +354,7 @@ ______________________________________________________________________
 A package (`calc`) where `__init__.py` is pure Python and `_core` is a C
 extension. Both ship in the same wheel from a single `$JUST_BUILDIT_OUTPUT_DIR`.
 
-**Requires:** `make`, C compiler
+**Requires:** a C compiler
 
 [Browse `examples/mixed/`](https://github.com/just-buildit/just-buildit/tree/main/examples/mixed)
 
@@ -281,7 +375,7 @@ src/calc/
 
 ```toml
 [build-system]
-requires = ["just-buildit"]
+requires = ["just-buildit>=0.9.0"]
 build-backend = "just_buildit"
 
 [project]
@@ -291,28 +385,52 @@ description = "just-buildit mixed pure/platform example."
 requires-python = ">=3.8"
 
 [tool.just-buildit]
-command = "make"
+command = "python build_ext.py"
 repair = false
 ```
 
-**`Makefile`**
+**`build_ext.py`**
 
-```makefile
-EXT := $(JUST_BUILDIT_OUTPUT_DIR)/calc/_core$(JUST_BUILDIT_EXT_SUFFIX)
+```python
+"""Compile every .c file under src/ into its own extension module.
 
-all: $(EXT)
-	cp src/calc/__init__.py $(JUST_BUILDIT_OUTPUT_DIR)/calc/
+The same command works on Linux, macOS and Windows: just-buildit says which
+compiler, flags and file name to use.
+"""
 
-$(EXT):
-	mkdir -p $(JUST_BUILDIT_OUTPUT_DIR)/calc
-	$(CC) $(JUST_BUILDIT_LDFLAGS) \
-		-I$(JUST_BUILDIT_INCLUDE_DIR) \
-		src/calc/_core.c \
-		-o $(EXT) \
-		$(JUST_BUILDIT_LIBS)
+import os
+import shlex
+import shutil
+import subprocess
+from pathlib import Path
 
-clean:
-	rm -f src/calc/_core*.so src/calc/_core*.pyd
+src = Path("src")
+out = Path(os.environ["JUST_BUILDIT_OUTPUT_DIR"])
+
+# The Python files ship as they are, in the same folders.
+shutil.copytree(
+    src,
+    out,
+    ignore=shutil.ignore_patterns("*.c", "__pycache__"),
+    dirs_exist_ok=True,
+)
+
+for source in src.rglob("*.c"):
+    target = (out / source.relative_to(src)).with_suffix(
+        os.environ["JUST_BUILDIT_EXT_SUFFIX"]
+    )
+    subprocess.run(
+        [
+            *shlex.split(os.environ["JUST_BUILDIT_CC"]),
+            *shlex.split(os.environ["JUST_BUILDIT_LDFLAGS"]),
+            f"-I{os.environ['JUST_BUILDIT_INCLUDE_DIR']}",
+            str(source),
+            "-o",
+            str(target),
+            *shlex.split(os.environ["JUST_BUILDIT_LIBS"]),
+        ],
+        check=True,
+    )
 ```
 
 **`src/calc/__init__.py`**
@@ -378,10 +496,10 @@ ______________________________________________________________________
 ## Nested packages with multiple extensions
 
 A package (`imagelib`) with C extensions nested at multiple directory levels.
-The Makefile mirrors the source tree under `$JUST_BUILDIT_OUTPUT_DIR` —
+`build_ext.py` mirrors the source tree under `$JUST_BUILDIT_OUTPUT_DIR` —
 just-buildit packages the directory verbatim.
 
-**Requires:** `make`, C compiler
+**Requires:** a C compiler
 
 [Browse `examples/nested/`](https://github.com/just-buildit/just-buildit/tree/main/examples/nested)
 
@@ -407,7 +525,7 @@ src/imagelib/
 
 ```toml
 [build-system]
-requires = ["just-buildit"]
+requires = ["just-buildit>=0.9.0"]
 build-backend = "just_buildit"
 
 [project]
@@ -417,45 +535,19 @@ description = "just-buildit nested recursive package example."
 requires-python = ">=3.8"
 
 [tool.just-buildit]
-command = "make"
+command = "python build_ext.py"
 repair = false
 ```
 
-**`Makefile`**
-
-```makefile
-OUT := $(JUST_BUILDIT_OUTPUT_DIR)
-EXT := $(JUST_BUILDIT_EXT_SUFFIX)
-CC_EXT = $(CC) $(JUST_BUILDIT_LDFLAGS) -I$(JUST_BUILDIT_INCLUDE_DIR) $< -o $@ $(JUST_BUILDIT_LIBS)
-
-EXTS := \
-	$(OUT)/imagelib/filters/_blur$(EXT) \
-	$(OUT)/imagelib/codec/_encode$(EXT)
-
-all: $(EXTS)
-	find src/imagelib -name "*.py" | while read f; do \
-		dest=$(OUT)/$${f#src/}; \
-		mkdir -p $$(dirname $$dest); \
-		cp $$f $$dest; \
-	done
-
-$(OUT)/imagelib/filters/_blur$(EXT): src/imagelib/filters/_blur.c | $(OUT)/imagelib/filters
-	$(CC_EXT)
-
-$(OUT)/imagelib/codec/_encode$(EXT): src/imagelib/codec/_encode.c | $(OUT)/imagelib/codec
-	$(CC_EXT)
-
-$(OUT)/imagelib/filters $(OUT)/imagelib/codec:
-	mkdir -p $@
-
-clean:
-	rm -f src/imagelib/filters/_blur*.so src/imagelib/filters/_blur*.pyd
-	rm -f src/imagelib/codec/_encode*.so src/imagelib/codec/_encode*.pyd
-```
+**`build_ext.py`** — the same script as the mixed example above. It compiles
+every `.c` file it finds, however deep.
 
 ______________________________________________________________________
 
-## Windows (clang-cl)
+## A Makefile with clang-cl (Windows)
+
+You do not need this example to build on Windows: every other one works there.
+It shows how to write your own Makefile for clang-cl.
 
 An explicit Makefile build with clang-cl against native CPython (the MSVC
 ABI). The key difference from Linux: `JUST_BUILDIT_LIBS` is non-empty on
@@ -467,14 +559,8 @@ way.
 
 [Browse `examples/clang-cl/`](https://github.com/just-buildit/just-buildit/tree/main/examples/clang-cl)
 
-**Prerequisites:**
-
-- Visual Studio Build Tools with the C++ workload, and LLVM (`clang-cl`)
-- CPython from python.org or `uv python install` (not MSYS2's Python)
-- GNU `make` on `PATH`
-
-Run from an environment where clang-cl can find the MSVC toolchain, such as
-a Developer Command Prompt.
+**Requires:** what [Windows](#windows) needs, and GNU `make`
+(`winget install ezwinports.make`).
 
 **Try it:**
 
