@@ -107,6 +107,39 @@ class TestMakeExample(unittest.TestCase):
         self.assertEqual(mod.add(-1, 1), 0)
 
 
+class TestMakefileExample(unittest.TestCase):
+    """examples/makefile/ — a Makefile that compiles one file."""
+
+    @classmethod
+    def setUpClass(cls):
+        _need("make")
+        _need_compiler()
+        cls._tmp = tempfile.mkdtemp(prefix="jb-makefile-")
+        cls._wheel_dir = Path(cls._tmp) / "dist"
+        cls._wheel_dir.mkdir()
+        cls._wheel_name = _build_example(EXAMPLES / "makefile", cls._wheel_dir)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls._tmp, ignore_errors=True)
+
+    def test_produces_whl_file(self):
+        self.assertTrue((self._wheel_dir / self._wheel_name).exists())
+
+    def test_wheel_is_valid_zip(self):
+        self.assertTrue(zipfile.is_zipfile(self._wheel_dir / self._wheel_name))
+
+    def test_wheel_contains_extension(self):
+        with zipfile.ZipFile(self._wheel_dir / self._wheel_name) as zf:
+            names = zf.namelist()
+        self.assertTrue(any(n.endswith((".so", ".pyd")) for n in names))
+
+    def test_extension_add(self):
+        mod = _unpack_and_import(self._wheel_dir, self._wheel_name, "add")
+        self.assertEqual(mod.add(2, 3), 5)
+        self.assertEqual(mod.add(-1, 1), 0)
+
+
 class TestCMakeExample(unittest.TestCase):
     """examples/cmake/ — CMake build."""
 
