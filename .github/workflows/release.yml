@@ -37,11 +37,15 @@ jobs:
         os: [windows-latest, windows-11-arm]
     env:
       JB_EXAMPLES_REQUIRED: "1"
+      USE_BAZEL_VERSION: "9.4.0"
     steps:
       - uses: actions/checkout@v6.0.2
       - uses: astral-sh/setup-uv@v8.1.0
         with:
           python-version: "3.12"
+      - run: |
+          uv run --no-project python scripts/get-bazelisk.py "$env:RUNNER_TEMP\bazel"
+          "$env:RUNNER_TEMP\bazel" >> $env:GITHUB_PATH
       - run: uv run --no-project -p 3.12 --with cmake --with meson --with ninja python -m unittest tests.test_msvc tests.test_build tests.test_examples tests.test_cli -v
 
   test-bazel:
@@ -55,8 +59,12 @@ jobs:
       - uses: astral-sh/setup-uv@v8.1.0
         with:
           python-version: ${{ matrix.python-version }}
-      - run: sudo apt-get update && sudo apt-get install -y bazel-bootstrap && sudo ln -sf /usr/bin/bazel-bootstrap /usr/local/bin/bazel
+      # One pinned file instead of apt and a JDK (#38).
+      - run: uv run --no-project python scripts/get-bazelisk.py "$RUNNER_TEMP/bazel" && echo "$RUNNER_TEMP/bazel" >> "$GITHUB_PATH"
       - run: uv run --no-project -p ${{ matrix.python-version }} python -m unittest tests.test_examples.TestBazelExample -v
+        env:
+          JB_EXAMPLES_REQUIRED: "1"
+          USE_BAZEL_VERSION: "9.4.0"
 
   build:
     needs: [test, test-bazel, test-windows]

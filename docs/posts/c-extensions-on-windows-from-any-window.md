@@ -1,0 +1,97 @@
+# C extensions on Windows, from any window
+
+`pip install .` on a C extension has always been harder on Windows. You had to
+open the right kind of window, for the right architecture, and most examples
+assumed `make` and a Unix shell. just-buildit 0.9 removes those steps.
+
+______________________________________________________________________
+
+## Any window works
+
+Building C on Windows used to start with finding the "Developer PowerShell".
+In any other window, the build ended with this:
+
+```
+The system cannot find the file specified
+```
+
+just-buildit now finds Visual Studio and sets up its compiler, clang-cl, by
+itself. PowerShell, Command Prompt or an editor's terminal all work. There is
+nothing to turn on:
+
+```powershell
+pip install .
+```
+
+If there is no compiler, the error prints the command that installs one.
+
+______________________________________________________________________
+
+## Windows on ARM works too
+
+An ARM64 Python cannot load an x64 extension. That mistake used to be quiet:
+the build passed, and the import failed.
+
+just-buildit now builds for the Python you are using, x64 or ARM64. If a window
+is already set up for the wrong one, it stops before the build and says so.
+
+______________________________________________________________________
+
+## One build script for every platform
+
+A build command now also gets `JUST_BUILDIT_CC`, the compiler to use: `cc` on
+Linux and macOS, `clang-cl` on Windows, or your own `$CC`. This whole Makefile
+builds on all three:
+
+```makefile
+--8<-- "examples/makefile/Makefile"
+```
+
+______________________________________________________________________
+
+## Examples you can run anywhere
+
+Every example installs with the same command on Linux, macOS and Windows:
+
+```sh
+git clone https://github.com/just-buildit/just-buildit
+cd just-buildit
+pip install ./examples/make
+python -c "import add; print(add.add(1, 2))"
+```
+
+`cmake`, `meson`, `mixed` and `nested` no longer need `make`. If you prefer it,
+each still has its Makefile, and changing one line in `pyproject.toml` switches
+to it. The Bazel example now builds on Windows as well.
+
+All of them are built on every change, on x64 and ARM64 Windows, in a window
+where nothing was set up first. See the [examples](../examples.md).
+
+______________________________________________________________________
+
+## The same wheel tomorrow
+
+Before a wheel is shipped, a repair tool sets its platform tag and copies in the
+libraries it needs. just-buildit used to run the newest version of that tool, so
+your wheel could change without a change to your project.
+
+Each just-buildit release now names exact versions. To choose another, set
+`repair` in your
+[configuration](../configuration.md#wheel-repair).
+
+______________________________________________________________________
+
+## Get it
+
+New builds pick up the latest just-buildit on their own, unless your project
+pins it. To require these features:
+
+```toml
+[build-system]
+requires = ["just-buildit>=0.9.1"]
+build-backend = "just_buildit"
+```
+
+New to just-buildit? Start with
+[why it exists](python-c-extensions-shouldnt-be-this-hard.md), or
+[get a C compiler](../examples.md#get-a-c-compiler) and build an example.

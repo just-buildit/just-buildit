@@ -273,18 +273,22 @@ ______________________________________________________________________
 
 just-buildit automatically runs the right repair tool for your platform:
 
-| Platform    | Auto-detected command                |
-| :---------- | :----------------------------------- |
-| **Linux**   | `uvx auditwheel repair`              |
-| **macOS**   | `uvx --from delocate delocate-wheel` |
-| **Windows** | `uvx delvewheel repair`              |
+| Platform    | Command                                                        |
+| :---------- | :------------------------------------------------------------- |
+| **Linux**   | `uvx --python '>=3.10' auditwheel==6.8.2 repair`               |
+| **macOS**   | `uvx --python '>=3.10' --from delocate==0.13.0 delocate-wheel` |
+| **Windows** | `uvx --python '>=3.10' delvewheel==1.13.4 repair`              |
+
+The versions are fixed in each just-buildit release, because the tool decides
+your wheel's platform tag and which libraries are put into it. To use another
+version, name it in `repair`.
 
 Override or disable repair in your config:
 
 ```toml
 [tool.just-buildit]
 command = "make"
-repair  = "uvx auditwheel repair"   # override the auto-detected command
+repair  = "uvx --python '>=3.10' auditwheel==6.8.1 repair"   # another version, or another tool
 # repair = false                    # skip repair entirely
 ```
 
