@@ -1,5 +1,4 @@
-# The same build as build_ext.py, for those who prefer make. To use it, set
-# `command = "make"` in pyproject.toml.
+# The same build as examples/mixed, driven by make.
 EXT := $(JUST_BUILDIT_OUTPUT_DIR)/calc/_core$(JUST_BUILDIT_EXT_SUFFIX)
 
 all: $(EXT)

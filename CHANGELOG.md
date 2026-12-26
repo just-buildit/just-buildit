@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- **`cmake-make`, `meson-make`, `mixed-make` and `nested-make`**, the examples
+    driven by a Makefile. In 0.9.0 you had to edit `pyproject.toml` to use one.
+
 ### Changed
 
 - **Wheel repair runs exact versions of its tool** (gh-83): auditwheel 6.8.2,

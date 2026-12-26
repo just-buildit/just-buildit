@@ -63,8 +63,8 @@ python -c "import add; print(add.add(1, 2))"
 ```
 
 `cmake`, `meson`, `mixed` and `nested` no longer need `make`. If you prefer it,
-each still has its Makefile, and changing one line in `pyproject.toml` switches
-to it. If you use Bazel, that example now builds on Windows as well.
+install `cmake-make`, `meson-make`, `mixed-make` or `nested-make`: the same
+projects, driven by a Makefile. If you use Bazel, that example now builds on Windows as well.
 
 They are built on every change, on x64 and ARM64 Windows, in a window
 where nothing was set up first. See the [examples](../examples.md).

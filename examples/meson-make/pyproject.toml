@@ -1,0 +1,13 @@
+[build-system]
+requires = ["just-buildit>=0.9.0", "meson", "ninja"]
+build-backend = "just_buildit"
+
+[project]
+name = "add"
+version = "0.1.0"
+description = "just-buildit Meson example, driven by make."
+requires-python = ">=3.8"
+
+[tool.just-buildit]
+command = "make pyext"
+repair = false
