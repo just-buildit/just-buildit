@@ -10,9 +10,9 @@ pip install ./examples/make
 python -c "import add; print(add.add(1, 2))"
 ```
 
-Every example installs this way: `make` (zero config), `cmake`, `meson`,
-`mixed`, `nested`, and `bazel`, which needs Bazel and does not build on Windows
-yet.
+Every example installs this way: `make` (zero config, no Makefile), `makefile`,
+`cmake`, `meson`, `mixed`, `nested`, and `bazel`, which needs Bazel and does
+not build on Windows yet.
 
 ## Get a C compiler
 
@@ -121,6 +121,55 @@ static struct PyModuleDef addmodule = {
 PyMODINIT_FUNC
 PyInit_add(void) { return PyModule_Create(&addmodule); }
 ```
+
+______________________________________________________________________
+
+## Makefile
+
+You already write Makefiles? Keep yours: just-buildit runs it and hands it the
+compiler, flags and file name.
+
+**Requires:** a C compiler and `make`. Linux and macOS have `make` with the
+compiler; on Windows, run `winget install ezwinports.make`.
+
+[Browse `examples/makefile/`](https://github.com/just-buildit/just-buildit/tree/main/examples/makefile)
+
+```sh
+pip install ./examples/makefile
+python -c "import add; print(add.add(1, 2))"
+```
+
+**`pyproject.toml`**
+
+```toml
+[build-system]
+requires = ["just-buildit>=0.9.0"]
+build-backend = "just_buildit"
+
+[project]
+name = "add"
+version = "0.1.0"
+description = "just-buildit Makefile example."
+requires-python = ">=3.8"
+
+[tool.just-buildit]
+command = "make"
+repair = false
+```
+
+**`Makefile`**
+
+```makefile
+# just-buildit runs `make` and fills in every JUST_BUILDIT_* name. The same
+# line builds with cc on Linux and macOS and with clang-cl on Windows.
+TARGET := $(JUST_BUILDIT_OUTPUT_DIR)/$(JUST_BUILDIT_NAME)$(JUST_BUILDIT_EXT_SUFFIX)
+
+$(TARGET): src/add/add.c
+	$(JUST_BUILDIT_CC) $(JUST_BUILDIT_LDFLAGS) -O2 \
+		-I$(JUST_BUILDIT_INCLUDE_DIR) $< -o $@ $(JUST_BUILDIT_LIBS)
+```
+
+**`src/add/add.c`** — same as the zero-config example above.
 
 ______________________________________________________________________
 
