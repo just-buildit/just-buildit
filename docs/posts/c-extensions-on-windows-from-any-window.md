@@ -38,16 +38,29 @@ is already set up for the wrong one, it stops before the build and says so.
 
 ______________________________________________________________________
 
-## One build script for every platform
+## One setup for all, or the best for yours
 
-A build command now also gets `JUST_BUILDIT_CC`, the compiler to use: `cc` on
-Linux and macOS, `clang-cl` on Windows, or your own `$CC`. This whole Makefile
-builds on all three. Windows has no `make` of its own;
-`winget install ezwinports.make` adds it.
+The simplest setup that works everywhere is no build command at all. Put your C
+files in `src/<name>/`, and just-buildit compiles them on Linux, macOS and
+Windows. If you need steps of your own, use a Python script:
+
+```toml
+[tool.just-buildit]
+command = "python build_ext.py"
+```
+
+`python` here is the Python that is building, so there is nothing more to
+install.
+
+On Linux and macOS, `make` comes with the compiler, and a Makefile may suit you
+better. Your command now gets `JUST_BUILDIT_CC`, the compiler to use: `cc`
+there, `clang-cl` on Windows, or your own `$CC`. This is a whole one:
 
 ```makefile
 --8<-- "examples/makefile/Makefile"
 ```
+
+It builds on Windows too, after `winget install ezwinports.make`.
 
 ______________________________________________________________________
 
