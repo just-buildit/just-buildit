@@ -9,6 +9,7 @@ fetches the Bazel that USE_BAZEL_VERSION names.
 """
 
 import hashlib
+import http.client
 import platform
 import sys
 import time
@@ -36,7 +37,7 @@ def fetch(url, tries=4):
         try:
             with urllib.request.urlopen(url, timeout=60) as r:
                 return r.read()
-        except OSError as e:
+        except (OSError, http.client.HTTPException) as e:
             if not left:
                 raise
             print(f"{e}; {left} more tries", file=sys.stderr)

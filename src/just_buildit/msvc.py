@@ -110,6 +110,10 @@ def environment(
     r = subprocess.run(
         f'cmd.exe /d /u /c "call "{bat}" {arch} >nul 2>&1 && set"',
         capture_output=True,
+        # The caller's variables, not this process's: `set` prints them all,
+        # and a build started inside another one would get the outer build's
+        # JUST_BUILDIT_OUTPUT_DIR back.
+        env=dict(env),
     )
     found = _parse_set(r.stdout.decode("utf-16-le", "replace"))
     # Read back, not trusted: vcvarsall can refuse its argument and exit 0.

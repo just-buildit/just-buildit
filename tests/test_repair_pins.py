@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import os
+import platform
 import re
 import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+import just_buildit
 from just_buildit import _build
 
 
@@ -43,6 +47,43 @@ class TestRepairPins(unittest.TestCase):
                     stderr=subprocess.STDOUT,
                 )
                 self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_the_default_repairs_a_real_wheel(self):
+        """The examples all turn repair off, so nothing else runs it."""
+        if not shutil.which("uvx"):
+            self.skipTest("uvx not found")
+        if platform.system() == "Linux" and not shutil.which("patchelf"):
+            self.skipTest("patchelf not found")
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp, "project")
+            shutil.copytree(ROOT / "examples" / "make", project)
+            toml = project / "pyproject.toml"
+            text = toml.read_text(encoding="utf-8")
+            self.assertIn("repair = false\n", text)
+            toml.write_text(
+                text.replace("repair = false\n", ""), encoding="utf-8"
+            )
+            dist = Path(tmp, "dist")
+            dist.mkdir()
+            orig = os.getcwd()
+            os.chdir(project)
+            try:
+                wheel = just_buildit.build_wheel(str(dist))
+            finally:
+                os.chdir(orig)
+            self.assertEqual([p.name for p in dist.iterdir()], [wheel])
+            if platform.system() == "Linux":
+                self.assertIn("manylinux", wheel)
+
+    def test_no_uvx_says_what_to_do(self):
+        with mock.patch.object(
+            _build.shutil, "which", return_value=None
+        ), self.assertRaisesRegex(
+            RuntimeError, "(?s)pip install uv.*repair = false"
+        ):
+            _build.run_repair(
+                wheel_path=Path("x.whl"), wheel_dir=Path(), repair_command=None
+            )
 
 
 class TestExamplesPageIncludesFiles(unittest.TestCase):

@@ -67,7 +67,8 @@ TEST_PYTHON ?=
 # a reference taken from the code under test cannot contradict it.
 _TEST_RUN     = env -u VIRTUAL_ENV $(UV) run --no-project \
                     $(if $(TEST_PYTHON),-p $(TEST_PYTHON),) \
-                    --with pip --with numpy --with packaging python
+                    --with pip --with numpy --with packaging \
+                    --with patchelf python
 # Registration-free, and deliberately so. This was a hand-maintained list of
 # module names, which is the same second copy the comment above is about: a new
 # `tests/test_*.py` was simply never run, in `make test` or in CI, and nothing

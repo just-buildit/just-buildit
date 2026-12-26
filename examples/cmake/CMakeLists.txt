@@ -31,7 +31,9 @@ endif()
 # and Development.Module wants the import library as well as the headers.
 # Without it the search falls through to whatever Python it finds first.
 if(NOT "$ENV{JUST_BUILDIT_LIBS}" STREQUAL "")
-    file(TO_CMAKE_PATH "$ENV{JUST_BUILDIT_LIBS}" Python3_LIBRARY)
+    # It is quoted when the path holds a space, as a command line needs it.
+    string(REPLACE "\"" "" _python_lib "$ENV{JUST_BUILDIT_LIBS}")
+    file(TO_CMAKE_PATH "${_python_lib}" Python3_LIBRARY)
 endif()
 find_package(Python3 COMPONENTS Development.Module REQUIRED)
 Python3_add_library(add MODULE src/add.c)

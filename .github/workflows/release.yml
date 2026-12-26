@@ -46,7 +46,7 @@ jobs:
       - run: |
           uv run --no-project python scripts/get-bazelisk.py "$env:RUNNER_TEMP\bazel"
           "$env:RUNNER_TEMP\bazel" >> $env:GITHUB_PATH
-      - run: uv run --no-project -p 3.12 --with cmake --with meson --with ninja python -m unittest tests.test_msvc tests.test_build tests.test_examples tests.test_cli -v
+      - run: uv run --no-project -p 3.12 --with cmake --with meson --with ninja python -m unittest tests.test_msvc tests.test_repair_pins tests.test_build tests.test_examples tests.test_cli -v
 
   test-bazel:
     runs-on: ubuntu-latest
