@@ -37,8 +37,9 @@ ______________________________________________________________________
 On Linux and macOS it is always empty; `JUST_BUILDIT_LDFLAGS` is sufficient.
 
 Windows builds use **clang-cl** against native CPython (the MSVC ABI), so the
-flags are MSVC's (`-LD`, `-Fe:`, `-Fo`), not gcc's. Write them with `-`: Git's
-`sh` would read `/LD` as a path. just-buildit removes the
+flags are MSVC's, such as `-LD`, not gcc's. Write them with `-`: Git's `sh`
+would read `/LD` as a path. Name the output with `-o`, because it also rewrites
+`-Fe:` and `-Fo` when a full path follows. just-buildit removes the
 `.lib` and `.exp` files `-LD` leaves beside the extension, and any `.obj`,
 before packaging. Your command also gets Visual Studio's developer environment,
 set up for the architecture of the Python being built for, so it runs from a
