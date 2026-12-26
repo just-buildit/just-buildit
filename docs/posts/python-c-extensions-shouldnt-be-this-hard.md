@@ -142,10 +142,28 @@ ______________________________________________________________________
 
 ## Try it
 
+On Linux, macOS and WSL:
+
 ```sh
 pip install just-makeit
 just-makeit new my_project --object engine --state gain:double:1.0
 cd my_project && make && make test
+```
+
+On Windows, from PowerShell 7, with [uv](https://docs.astral.sh/uv/) and
+[what a build needs](https://just-buildit.github.io/just-makeit/windows/#what-you-need)
+installed:
+
+```powershell
+irm https://just-buildit.github.io/just-makeit/install.ps1 | iex
+irm https://just-buildit.github.io/scripts/msvc-env.ps1 -OutFile msvc-env.ps1
+./msvc-env.ps1 x64
+just-makeit new my_project --object engine --state gain:double:1.0
+cd my_project
+uv sync
+cmake --preset windows-release
+cmake --build --preset windows-release
+ctest --preset windows-release
 ```
 
 - [just-buildit](https://just-buildit.github.io/just-buildit/) — the PEP 517
