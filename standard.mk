@@ -348,6 +348,9 @@ all: $(ALL_DEPS) ## Default goal
 #     unreadable ~/.config/git/ignore under a container's foreign HOME) is
 #     then on both sides and cancels; one kept on only the after side failed
 #     a run that changed nothing.
+#   - The shell compares the two, not `cmp`: on a machine without diffutils
+#     (a bare almalinux:8) "command not found" read as "the files differ",
+#     and every run that passed was failed (#382).
 _STD_TREE_STATUS = git -c safe.directory='*' status --porcelain \
                    --ignore-submodules=none
 # $(1): the private target holding the suite. $(2): the public one, to name.
@@ -360,9 +363,12 @@ _std_tree_guard = \
 	fi; \
 	rc=0; $(MAKE) --no-print-directory $(1) || rc=$$?; \
 	$(_STD_TREE_STATUS) >"$$a" 2>&1; \
-	if ! cmp -s "$$b" "$$a"; then \
+	if [ "$$(cat "$$b")" != "$$(cat "$$a")" ]; then \
 	    echo "ERROR: make $(2) changed the working tree:"; \
-	    diff "$$b" "$$a" | sed -n 's/^< /  before: /p; s/^> /  after:  /p'; \
+	    awk 'FILENAME == ARGV[1] { b[$$0]; next } { a[$$0] } \
+	        !($$0 in b) { print "  after:  " $$0 } \
+	        END { for (l in b) if (!(l in a)) print "  before: " l }' \
+	        "$$b" "$$a"; \
 	    echo "  A test run must leave the tree as it found it. Write"; \
 	    echo "  scratch files to a temp dir or an ignored path, and never"; \
 	    echo "  delete or rewrite a tracked file."; \
