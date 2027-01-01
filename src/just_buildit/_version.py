@@ -114,21 +114,34 @@ def _from_pkg_info(project_root: Path) -> str | None:
     return match.group("ver") if match else None
 
 
-def _git(project_root: Path, *args: str) -> str | None:
-    """Run git in *project_root*; None if it fails or is not installed."""
+def _git_bytes(
+    project_root: Path, *args: str, env: dict[str, str] | None = None
+) -> bytes | None:
+    """Run git in *project_root* and return its raw output.
+
+    None if it fails or is not installed. Raw, because a file name is bytes:
+    decoding or stripping here would change some names. *env* replaces the
+    inherited environment when given.
+    """
     try:
         proc = subprocess.run(
             ["git", *args],
             cwd=project_root,
             capture_output=True,
-            text=True,
             check=False,
+            env=env,
         )
     except (OSError, ValueError):
         return None
-    if proc.returncode != 0:
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def _git(project_root: Path, *args: str) -> str | None:
+    """Run git in *project_root*; None if it fails or prints nothing."""
+    out = _git_bytes(project_root, *args)
+    if out is None:
         return None
-    return proc.stdout.strip() or None
+    return out.decode("utf-8", "replace").strip() or None
 
 
 #: PEP 440's own grammar, from the specification's appendix, with the

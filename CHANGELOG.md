@@ -2,8 +2,18 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **In a git checkout, the sdist holds exactly the files git tracks** (gh-158),
+    submodules included. It also shipped ignored and untracked files, such as
+    logs, output folders and private notes. The build names the untracked files
+    it leaves out. If your project ships a generated file that git ignores, add
+    it with `git add -f`, or generate it in your build command.
+
 ### Fixed
 
+- **Two sdists of the same files are the same file, byte for byte** (gh-159).
+    The gzip header held the time of the build.
 - **The Makefile examples build under a folder with a space or an apostrophe**,
     such as `C:\Users\Jane Doe`. If you copied one, copy it again.
 

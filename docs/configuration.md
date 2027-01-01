@@ -273,6 +273,23 @@ With `pure = true`, just-buildit:
 
 ______________________________________________________________________
 
+## What the sdist holds
+
+In a git checkout, the files git tracks, submodules included, plus the
+generated `PKG-INFO`. An ignored file stays out. An untracked one stays out
+too, and the build names it, so that a forgotten `git add` is seen:
+
+```text
+just-buildit: warning: not in the sdist, because git does not track them: src/demo/new.py. `git add` a file to ship it.
+```
+
+To ship a generated file that `.gitignore` covers, track it with `git add -f`,
+or generate it in your build command.
+
+Anywhere else, such as an unpacked sdist, it holds every file in the project
+except version-control folders, caches, `build`, `_build`, `dist` and virtual
+environments.
+
 ## Wheel repair
 
 just-buildit automatically runs the right repair tool for your platform:
